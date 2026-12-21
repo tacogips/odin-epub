@@ -377,12 +377,280 @@ demand_only :: proc(orig: []byte) -> bool {
 	return true
 }
 
+// ---- optional cover visit ------------------------------------------------
+
+Cover_Run :: struct {
+	script: string,
+	n: int,
+	out: strings.Builder,
+}
+
+// The script gives one decision per offer: d declines, a accepts, c cancels.
+// Further offers are declined. Each offer prints its position, archive key,
+// byte count, byte sum and first four bytes, all independently recomputable.
+cover_visit :: proc(user: rawptr, key: u64, data: []byte) -> e.Cover_Decision {
+	r := (^Cover_Run)(user)
+	sum: u64
+	for c in data {sum += u64(c)}
+	head: [4]byte
+	copy(head[:],data)
+	put(&r.out,"OFFER %d|%d|%d|%d|%02x%02x%02x%02x\n",r.n,key,len(data),sum,head[0],head[1],head[2],head[3])
+	decision := e.Cover_Decision.Decline
+	if r.n < len(r.script) {
+		switch r.script[r.n] {
+		case 'a': decision = .Accept
+		case 'c': decision = .Cancel
+		}
+	}
+	r.n += 1
+	return decision
+}
+
+visit_once :: proc(b: ^e.Book, script: string) -> string {
+	r := Cover_Run{script=script}
+	defer strings.builder_destroy(&r.out)
+	st,why := e.visit_cover_rasters(b,&r,cover_visit)
+	put(&r.out,"RESULT %v|%v|%v\n",st,why.code,why.phase)
+	return strings.clone(strings.to_string(r.out),context.temp_allocator)
+}
+
+// The same visit must give identical output on a fresh book, after
+// chapters were demanded, after a full import and on an indexed reopen.
+cover :: proc(orig: []byte, script: string) -> bool {
+	track: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&track,context.allocator)
+	defer mem.tracking_allocator_destroy(&track)
+	a := mem.tracking_allocator(&track)
+	first: string
+	stable_ok := true
+	{
+		b: e.Book
+		if open_copy(&b,orig,{},a).code != .None {return false}
+		first = visit_once(&b,script)
+		stable_ok &&= visit_once(&b,script) == first
+		j: e.Job
+		if st,_ := e.request(&b,0); st != .Pending && st != .Ready {return false}
+		if !drain(&b,&j) {return false}
+		stable_ok &&= visit_once(&b,script) == first
+		e.close(&b)
+		if e.destroy(&b).code != .None {return false}
+	}
+	{
+		b: e.Book
+		if open_copy(&b,orig,{},a).code != .None {return false}
+		summary: e.Summary
+		defer e.summary_destroy(&summary)
+		if e.import_all(&b,&summary).code != .None {return false}
+		stable_ok &&= visit_once(&b,script) == first
+		e.close(&b)
+		if e.destroy(&b).code != .None {return false}
+		idx := e.summary_index_view(&summary)
+		reopened: e.Book
+		if open_copy(&reopened,orig,{index=&idx},a).code != .None {return false}
+		stable_ok &&= visit_once(&reopened,script) == first
+		e.close(&reopened)
+		if e.destroy(&reopened).code != .None {return false}
+	}
+	fmt.print(first)
+	fmt.printfln("STABLE %v",stable_ok)
+	fmt.printfln("LEAKS %d",len(track.allocation_map)+len(track.bad_free_array))
+	return true
+}
+
+// One visit and one leak check, for archives too large to repeat many times.
+cover_once :: proc(orig: []byte, script: string) -> bool {
+	track: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&track,context.allocator)
+	defer mem.tracking_allocator_destroy(&track)
+	b: e.Book
+	if open_copy(&b,orig,{},mem.tracking_allocator(&track)).code != .None {return false}
+	fmt.print(visit_once(&b,script))
+	e.close(&b)
+	if e.destroy(&b).code != .None {return false}
+	fmt.printfln("LEAKS %d",len(track.allocation_map)+len(track.bad_free_array))
+	return true
+}
+
+Probe :: struct {
+	b: ^e.Book,
+	lease: ^e.Lease,
+	held: ^e.Job,
+	rasters: int,
+	probed: bool,
+}
+
+decoy :: proc(_: rawptr, _: u64, _: []byte) -> e.Cover_Decision {
+	return .Accept
+}
+
+count_raster :: proc(user: rawptr, _: int, _: int, _: u64, _: []byte) {
+	(^Probe)(user).rasters += 1
+}
+
+// Every mutating entry and every other visitor is refused while a cover
+// visit runs. The worker entry point and read-only views stay available.
+probe_visit :: proc(user: rawptr, _: u64, _: []byte) -> e.Cover_Decision {
+	p := (^Probe)(user)
+	if p.probed {return .Decline}
+	p.probed = true
+	b := p.b
+	st,why := e.visit_cover_rasters(b,nil,decoy)
+	fmt.printfln("nested|%v|%v",st,why.code)
+	fmt.printfln("close|%v",e.close(b).code)
+	fmt.printfln("destroy|%v",e.destroy(b).code)
+	st,why = e.request(b,1)
+	fmt.printfln("request|%v|%v",st,why.code)
+	st,why = e.request_toc(b,1)
+	fmt.printfln("request-toc|%v|%v",st,why.code)
+	st,why = e.retry(b,1)
+	fmt.printfln("retry|%v|%v",st,why.code)
+	st,why = e.refresh(b,0)
+	fmt.printfln("refresh|%v|%v",st,why.code)
+	st,why = e.cancel(b)
+	fmt.printfln("cancel|%v|%v",st,why.code)
+	spare := new(e.Job)
+	defer free(spare)
+	st,why = e.begin(b,spare)
+	fmt.printfln("begin|%v|%v",st,why.code)
+	st,why = e.finish(b,p.held)
+	fmt.printfln("finish|%v|%v",st,why.code)
+	st,why = e.abandon(b,p.held)
+	fmt.printfln("abandon|%v|%v",st,why.code)
+	other := new(e.Lease)
+	defer free(other)
+	st,why = e.acquire(b,1,other)
+	fmt.printfln("acquire|%v|%v",st,why.code)
+	fmt.printfln("release|%v",e.release(p.lease).code)
+	_,st,why = e.take_jump(b)
+	fmt.printfln("take-jump|%v|%v",st,why.code)
+	summary: e.Summary
+	fmt.printfln("import|%v|%v",e.import_all(b,&summary).code,summary == {})
+	e.visit_rasters(p.lease,p,count_raster)
+	fmt.printfln("rasters|%d",p.rasters)
+	v,err := e.view(p.lease)
+	fmt.printfln("view|%v|%s",err.code,v.title)
+	st,why = e.run(p.held)
+	fmt.printfln("worker-run|%v|%v",st,why.code)
+	return .Decline
+}
+
+// A lease and a job issued before the visit stay valid across it.
+cover_guard :: proc(orig: []byte) -> bool {
+	track: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&track,context.allocator)
+	defer mem.tracking_allocator_destroy(&track)
+	a := mem.tracking_allocator(&track)
+	b: e.Book
+	if open_copy(&b,orig,{},a).code != .None {return false}
+	j,held: e.Job
+	lease: e.Lease
+	if st,_ := e.request(&b,0); st != .Pending {return false}
+	if !drain(&b,&j) {return false}
+	if st,_ := e.acquire(&b,0,&lease); st != .Ready {return false}
+	if st,_ := e.refresh(&b,1); st != .Pending {return false}
+	if st,_ := e.begin(&b,&held); st != .Issued {return false}
+	probe := Probe{b=&b,lease=&lease,held=&held}
+	st,why := e.visit_cover_rasters(&b,&probe,probe_visit)
+	fmt.printfln("visit|%v|%v|%v",st,why.code,why.phase)
+	v,err := e.view(&lease)
+	fmt.printfln("after-view|%v|%s",err.code,v.title)
+	finished,_ := e.finish(&b,&held)
+	fmt.printfln("after-finish|%v",finished)
+	fmt.printfln("after-release|%v",e.release(&lease).code)
+	if !drain(&b,&j) {return false}
+	fmt.printfln("after-close|%v",e.close(&b).code)
+	fmt.printfln("after-destroy|%v",e.destroy(&b).code)
+	fmt.printfln("LEAKS %d",len(track.allocation_map)+len(track.bad_free_array))
+	return true
+}
+
+// Invalid, closed, copied and destroyed handles are refused before any work.
+cover_state :: proc(orig: []byte) -> bool {
+	st,why := e.visit_cover_rasters(nil,nil,decoy)
+	fmt.printfln("nil-book|%v|%v",st,why.code)
+	zero: e.Book
+	st,why = e.visit_cover_rasters(&zero,nil,decoy)
+	fmt.printfln("zero-book|%v|%v",st,why.code)
+	b: e.Book
+	if open_copy(&b,orig,{}).code != .None {return false}
+	st,why = e.visit_cover_rasters(&b,nil,nil)
+	fmt.printfln("nil-visitor|%v|%v",st,why.code)
+	copied := b
+	st,why = e.visit_cover_rasters(&copied,nil,decoy)
+	fmt.printfln("copied|%v|%v",st,why.code)
+	st,why = e.visit_cover_rasters(&b,nil,decoy)
+	fmt.printfln("fresh|%v|%v",st,why.code)
+	e.close(&b)
+	st,why = e.visit_cover_rasters(&b,nil,decoy)
+	fmt.printfln("closed|%v|%v",st,why.code)
+	e.destroy(&b)
+	st,why = e.visit_cover_rasters(&b,nil,decoy)
+	fmt.printfln("destroyed|%v|%v",st,why.code)
+	return true
+}
+
+// Refuse the n-th allocation after open. A refused visit gives a typed
+// Out_Of_Memory, leaves only offers that really happened, leaks nothing and
+// leaves the book usable for an identical visit afterwards.
+cover_oom :: proc(orig: []byte, script: string) -> bool {
+	baseline: string
+	{
+		b: e.Book
+		if open_copy(&b,orig,{}).code != .None {return false}
+		baseline = visit_once(&b,script)
+		e.close(&b)
+		e.destroy(&b)
+	}
+	for n in 0..<1000 {
+		track: mem.Tracking_Allocator
+		mem.tracking_allocator_init(&track,context.allocator)
+		budget := Budget{inner=mem.tracking_allocator(&track),left=max(int)}
+		a := runtime.Allocator{procedure=budget_proc,data=&budget}
+		b: e.Book
+		if open_copy(&b,orig,{},a).code != .None {return false}
+		budget.left = n
+		got := visit_once(&b,script)
+		refused := budget.failed
+		consistent := true
+		if refused {
+			lines := strings.split_lines(got,context.temp_allocator)
+			want := strings.split_lines(baseline,context.temp_allocator)
+			last := lines[len(lines)-2]
+			consistent = last == "RESULT Failed|Out_Of_Memory|Asset"
+			for line in lines[:len(lines)-2] {
+				if !strings.has_prefix(line,"OFFER ") {consistent = false}
+			}
+			for line,i in lines[:len(lines)-2] {
+				if i >= len(want) || line != want[i] {consistent = false}
+			}
+		} else {
+			consistent = got == baseline
+		}
+		budget.left,budget.failed = max(int),false
+		again := visit_once(&b,script)
+		e.close(&b)
+		destroyed := e.destroy(&b).code == .None
+		leaked := len(track.allocation_map) + len(track.bad_free_array)
+		mem.tracking_allocator_destroy(&track)
+		if !consistent || again != baseline || !destroyed || leaked != 0 {
+			fmt.printfln("COVER OOM FAILED at limit %d: consistent=%v repeat=%v leaked=%d",n,consistent,again == baseline,leaked)
+			return false
+		}
+		if !refused {
+			fmt.printfln("COVER OOM sweep: %d refused limits then success without leaks",n)
+			return true
+		}
+	}
+	return false
+}
+
 main :: proc() {
 	args := os.args
-	mode,path := "",""
+	mode,path,script := "","",""
 	switch len(args) {
 	case 2: path = args[1]
 	case 3: mode,path = args[1],args[2]
+	case 4: mode,path,script = args[1],args[2],args[3]
 	case: os.exit(2)
 	}
 	orig,err := os.read_entire_file(path,context.allocator)
@@ -395,6 +663,11 @@ main :: proc() {
 	case "--oom": ok = oom(orig)
 	case "--stale": ok = stale(orig)
 	case "--demand": ok = demand_only(orig)
+	case "--cover": ok = cover(orig,script)
+	case "--cover-once": ok = cover_once(orig,script)
+	case "--cover-guard": ok = cover_guard(orig)
+	case "--cover-state": ok = cover_state(orig)
+	case "--cover-oom": ok = cover_oom(orig,script)
 	case: os.exit(2)
 	}
 	if !ok {os.exit(1)}

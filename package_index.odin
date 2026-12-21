@@ -11,6 +11,9 @@ Package_Item :: struct {
 	id, media: string,
 	member: ^Zip_Member,
 	unsafe: bool,
+	// Manifest position and cover tier. Rank 0 is not a cover candidate.
+	ordinal: u32,
+	rank: u8,
 }
 
 @(private)
@@ -49,6 +52,33 @@ contains_token :: proc(s, token: string) -> bool {
 		if s[start:i] == token {return true}
 	}
 	return false
+}
+
+// Cover comparisons fold ASCII case only. Names, IDs and paths stay exact.
+@(private)
+ascii_equal :: proc(a, b: string) -> bool {
+	if len(a) != len(b) {return false}
+	for i in 0 ..< len(a) {
+		if ascii_lower(a[i]) != ascii_lower(b[i]) {return false}
+	}
+	return true
+}
+
+@(private)
+contains_token_fold :: proc(s, token: string) -> bool {
+	for i := 0; i < len(s); {
+		if control_space(s[i]) {i += 1; continue}
+		start := i
+		for i < len(s) && !control_space(s[i]) {i += 1}
+		if ascii_equal(s[start:i], token) {return true}
+	}
+	return false
+}
+
+// A trimmed image media type has a nonempty subtype.
+@(private)
+image_media :: proc(media: string) -> bool {
+	return len(media) > len("image/") && ascii_equal(media[:len("image/")], "image/")
 }
 
 @(private)
@@ -90,7 +120,8 @@ package_index :: proc(data, scratch: []byte, opf, fallback: string, members: []Z
 	field: ^Package_Text
 	value: ^string
 	manifest, spine, nav_seen, ncx_seen := false, false, false, false
-	toc := ""
+	toc, legacy := "", ""
+	legacy_seen := false
 	ni, nr := 0, 0
 	for {
 		event, err := control_next(&x)
@@ -126,12 +157,22 @@ package_index :: proc(data, scratch: []byte, opf, fallback: string, members: []Z
 				case "title": if p.title == "" {field, value = &metadata.title, &p.title}
 				case "creator": if p.creator == "" {field, value = &metadata.creator, &p.creator}
 				case "language": if p.language == "" {field, value = &metadata.language, &p.language}
+				case "meta":
+					// Only the first nonempty legacy cover hint counts.
+					content := strings.trim_space(control_attr(&x, "content"))
+					if !legacy_seen && content != "" &&
+					   ascii_equal(strings.trim_space(control_attr(&x, "name")), "cover") {
+						legacy, legacy_seen = content, true
+					}
 				}
 				if field != nil {field.n = 0}
 			} else if parent == "manifest" && name == "item" {
 				if ni >= min(len(items), MAX_MANIFEST_ITEMS) {return {}, .Limit}
 				item, fail := package_item(&x, opf, members)
 				if fail != .None {return {}, fail}
+				item.ordinal = u32(ni)
+				item.rank = policy.cover_rank(false, contains_token_fold(control_attr(&x, "properties"), "cover-image"),
+				                              image_media(item.media))
 				items[ni] = item
 				ni += 1
 				if !nav_seen && contains_token(control_attr(&x, "properties"), "nav") {
@@ -154,6 +195,12 @@ package_index :: proc(data, scratch: []byte, opf, fallback: string, members: []Z
 	slice.sort_by(p.items, proc(a,b: Package_Item) -> bool {return a.id < b.id})
 	for i in 1 ..< ni {
 		if items[i].id == items[i-1].id {return {}, .Invalid_Spine}
+	}
+	// A missing legacy target never promotes another candidate.
+	if legacy_seen {
+		if target := package_find(p.items, legacy); target != nil {
+			target.rank = policy.cover_rank(true, false, false)
+		}
 	}
 	if entry := package_find(p.items, toc); entry != nil && entry.member != nil {p.ncx = entry.member}
 	for &row in p.rows {

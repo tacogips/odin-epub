@@ -71,6 +71,7 @@ acquire :: proc(b: ^Book, i: u32, dst: ^Lease) -> (Status,Cause) {
 	c := &o.control
 	if c.closed {return reject(.Closed)}
 	if i >= count(b) {return reject(.Invalid)}
+	if o.covering {return reject(.Busy)}
 	s := lookup(c,i)
 	if s == nil {return .Absent,{}}
 	if s.state == .Failed {return .Failed,s.cause}
@@ -98,7 +99,7 @@ view :: proc(lease: ^Lease) -> (Section_View,Cause) {
 
 release :: proc(lease: ^Lease) -> Cause {
 	if _, err := view(lease); err.code != .None {return err}
-	if lease.visiting {return {code=.Busy,phase=.API}}
+	if lease.visiting || lease.book.state.covering {return {code=.Busy,phase=.API}}
 	lease.book.state.control.pins[lease.slot] = nil
 	s := lease.section
 	lease^ = {}
@@ -140,7 +141,7 @@ begin :: proc(b: ^Book, job: ^Job) -> (Status,Cause) {
 	if o == nil || job == nil || job^ != {} {return reject(.Invalid)}
 	c := &o.control
 	if c.closed {return reject(.Closed)}
-	if c.physical != nil {return reject(.Busy)}
+	if c.physical != nil || o.covering {return reject(.Busy)}
 	s := next_slot(c)
 	if s == nil {return .Idle,{}}
 	attempt, ok := policy.issue(c.attempt,SERIAL_LIMIT)
@@ -188,6 +189,7 @@ run :: proc(j: ^Job) -> (Status,Cause) {
 consume :: proc(b: ^Book, j: ^Job, drop: bool) -> (Status,Cause) {
 	o := owner(b)
 	if o == nil || j == nil {return reject(.Invalid)}
+	if o.covering {return reject(.Busy)}
 	c := &o.control
 	if c.physical != j || j.address != j || j.ticket != c.held ||
 	   (j.phase != .Completed && !(drop && j.phase == .Issued)) {return reject(.Invalid)}

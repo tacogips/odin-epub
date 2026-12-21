@@ -201,4 +201,236 @@ theorem install_spec (d : Demand) (t : Ticket) (job : Job) (incoming current : R
   by_cases p : (finish d t job).2 = true
   · exact Or.inl ⟨by simp [install, p], h.mp p⟩
   · exact Or.inr ⟨by simp [install, p], fun q => p (h.mpr q)⟩
+
+-- Cover selection. A candidate is (rank, member) in manifest order. Rank 0
+-- and ranks above 3 are not eligible. Tiers are scanned in rank order and a
+-- member already offered is never offered again.
+def rank (legacy hint image : Bool) : Nat :=
+  if legacy then 1 else if hint then 2 else if image then 3 else 0
+
+theorem rank_spec (l h i : Bool) :
+    (rank l h i = 0 ↔ l = false ∧ h = false ∧ i = false) ∧ (l = true → rank l h i = 1) := by
+  cases l <;> cases h <;> cases i <;> simp [rank]
+
+def tier (t : Nat) (xs : List (Nat × Nat)) : List (Nat × Nat) :=
+  xs.filter (fun p => p.1 == t)
+
+def stream (xs : List (Nat × Nat)) : List (Nat × Nat) := tier 1 xs ++ tier 2 xs ++ tier 3 xs
+
+def dedup (seen : List Nat) : List (Nat × Nat) → List (Nat × Nat)
+  | [] => []
+  | (r, m) :: rest =>
+    if m ∈ seen then dedup seen rest else (r, m) :: dedup (m :: seen) rest
+
+def cover (xs : List (Nat × Nat)) : List (Nat × Nat) := dedup [] (stream xs)
+
+theorem tier_mem (t : Nat) (xs : List (Nat × Nat)) (p : Nat × Nat) :
+    p ∈ tier t xs ↔ p ∈ xs ∧ p.1 = t := by
+  simp only [tier, List.mem_filter, beq_iff_eq]
+
+theorem stream_mem (xs : List (Nat × Nat)) (p : Nat × Nat) :
+    p ∈ stream xs ↔ p ∈ xs ∧ 1 ≤ p.1 ∧ p.1 ≤ 3 := by
+  simp only [stream, List.mem_append, tier_mem]
+  constructor
+  · rintro ((⟨h, e⟩ | ⟨h, e⟩) | ⟨h, e⟩)
+    · exact ⟨h, by omega, by omega⟩
+    · exact ⟨h, by omega, by omega⟩
+    · exact ⟨h, by omega, by omega⟩
+  · rintro ⟨h, lo, hi⟩
+    have three : p.1 = 1 ∨ p.1 = 2 ∨ p.1 = 3 := by omega
+    rcases three with e | e | e
+    · exact Or.inl (Or.inl ⟨h, e⟩)
+    · exact Or.inl (Or.inr ⟨h, e⟩)
+    · exact Or.inr ⟨h, e⟩
+
+theorem same_rank (t : Nat) (l : List (Nat × Nat)) :
+    (∀ p ∈ l, p.1 = t) → l.Pairwise (fun a b => a.1 ≤ b.1) := by
+  induction l with
+  | nil => intro _; exact List.Pairwise.nil
+  | cons q rest ih =>
+    intro h
+    refine List.Pairwise.cons ?_ (ih (fun p hp => h p (by simp [hp])))
+    intro b hb
+    have hq : q.1 = t := h q (by simp)
+    have hb' : b.1 = t := h b (by simp [hb])
+    show q.1 ≤ b.1
+    omega
+
+theorem stream_sorted (xs : List (Nat × Nat)) :
+    (stream xs).Pairwise (fun a b => a.1 ≤ b.1) := by
+  unfold stream
+  rw [List.pairwise_append, List.pairwise_append]
+  refine ⟨⟨?_, ?_, ?_⟩, ?_, ?_⟩
+  · exact same_rank 1 _ (fun p hp => ((tier_mem 1 xs p).mp hp).2)
+  · exact same_rank 2 _ (fun p hp => ((tier_mem 2 xs p).mp hp).2)
+  · intro a ha b hb
+    have h1 := ((tier_mem 1 xs a).mp ha).2
+    have h2 := ((tier_mem 2 xs b).mp hb).2
+    show a.1 ≤ b.1
+    omega
+  · exact same_rank 3 _ (fun p hp => ((tier_mem 3 xs p).mp hp).2)
+  · intro a ha b hb
+    have h3 := ((tier_mem 3 xs b).mp hb).2
+    show a.1 ≤ b.1
+    rcases List.mem_append.mp ha with h | h
+    · have h1 := ((tier_mem 1 xs a).mp h).2
+      omega
+    · have h2 := ((tier_mem 2 xs a).mp h).2
+      omega
+
+theorem dedup_seen (seen : List Nat) (r m : Nat) (rest : List (Nat × Nat)) (h : m ∈ seen) :
+    dedup seen ((r, m) :: rest) = dedup seen rest := by
+  simp [dedup, h]
+
+theorem dedup_new (seen : List Nat) (r m : Nat) (rest : List (Nat × Nat)) (h : m ∉ seen) :
+    dedup seen ((r, m) :: rest) = (r, m) :: dedup (m :: seen) rest := by
+  simp [dedup, h]
+
+theorem dedup_sublist (xs : List (Nat × Nat)) :
+    ∀ seen : List Nat, (dedup seen xs).Sublist xs := by
+  induction xs with
+  | nil => intro seen; simp [dedup]
+  | cons q rest ih =>
+    intro seen
+    obtain ⟨r, m⟩ := q
+    by_cases hm : m ∈ seen
+    · rw [dedup_seen seen r m rest hm]
+      exact (ih seen).cons _
+    · rw [dedup_new seen r m rest hm]
+      exact List.Sublist.cons_cons _ (ih (m :: seen))
+
+theorem dedup_sub (xs : List (Nat × Nat)) :
+    ∀ (seen : List Nat) (p : Nat × Nat), p ∈ dedup seen xs → p ∈ xs ∧ p.2 ∉ seen := by
+  induction xs with
+  | nil => intro seen p h; simp [dedup] at h
+  | cons q rest ih =>
+    intro seen p h
+    obtain ⟨r, m⟩ := q
+    by_cases hm : m ∈ seen
+    · rw [dedup_seen seen r m rest hm] at h
+      obtain ⟨a, b⟩ := ih seen p h
+      exact ⟨List.mem_cons_of_mem _ a, b⟩
+    · rw [dedup_new seen r m rest hm] at h
+      rcases List.mem_cons.mp h with e | h2
+      · subst e
+        exact ⟨by simp, hm⟩
+      · obtain ⟨a, b⟩ := ih (m :: seen) p h2
+        exact ⟨List.mem_cons_of_mem _ a, fun hp => b (List.mem_cons_of_mem _ hp)⟩
+
+theorem dedup_nodup (xs : List (Nat × Nat)) :
+    ∀ seen : List Nat, ((dedup seen xs).map Prod.snd).Nodup := by
+  induction xs with
+  | nil => intro seen; simp [dedup]
+  | cons q rest ih =>
+    intro seen
+    obtain ⟨r, m⟩ := q
+    by_cases hm : m ∈ seen
+    · rw [dedup_seen seen r m rest hm]
+      exact ih seen
+    · rw [dedup_new seen r m rest hm, List.map_cons, List.nodup_cons]
+      refine ⟨?_, ih (m :: seen)⟩
+      intro hmem
+      obtain ⟨p, hp, e⟩ := List.mem_map.mp hmem
+      have notin := (dedup_sub rest (m :: seen) p hp).2
+      apply notin
+      rw [e]
+      simp
+
+theorem dedup_complete (m : Nat) (xs : List (Nat × Nat)) :
+    ∀ seen : List Nat, m ∉ seen → (∃ r, (r, m) ∈ xs) → ∃ r, (r, m) ∈ dedup seen xs := by
+  induction xs with
+  | nil => intro seen _ h; simp at h
+  | cons q rest ih =>
+    intro seen hm h
+    obtain ⟨a, b⟩ := q
+    obtain ⟨r, hr⟩ := h
+    by_cases hb : b ∈ seen
+    · rw [dedup_seen seen a b rest hb]
+      rcases List.mem_cons.mp hr with e | h2
+      · exfalso
+        have hmb : m = b := (Prod.mk.inj e).2
+        apply hm
+        rw [hmb]
+        exact hb
+      · exact ih seen hm ⟨r, h2⟩
+    · rw [dedup_new seen a b rest hb]
+      by_cases hmb : m = b
+      · exact ⟨a, by subst hmb; simp⟩
+      · rcases List.mem_cons.mp hr with e | h2
+        · exfalso
+          exact hmb (Prod.mk.inj e).2
+        · obtain ⟨r', hr'⟩ := ih (b :: seen) (by simp [hmb, hm]) ⟨r, h2⟩
+          exact ⟨r', List.mem_cons_of_mem _ hr'⟩
+
+theorem dedup_min (r m : Nat) (xs : List (Nat × Nat)) :
+    ∀ seen : List Nat, xs.Pairwise (fun a b => a.1 ≤ b.1) →
+      (r, m) ∈ dedup seen xs → ∀ r', (r', m) ∈ xs → r ≤ r' := by
+  induction xs with
+  | nil => intro seen _ h; simp [dedup] at h
+  | cons q rest ih =>
+    intro seen sorted h r' hr'
+    obtain ⟨a, b⟩ := q
+    obtain ⟨head, tail⟩ := List.pairwise_cons.mp sorted
+    by_cases hb : b ∈ seen
+    · rw [dedup_seen seen a b rest hb] at h
+      rcases List.mem_cons.mp hr' with e | h2
+      · exfalso
+        have hmb : m = b := (Prod.mk.inj e).2
+        have notin := (dedup_sub rest seen (r, m) h).2
+        apply notin
+        show m ∈ seen
+        rw [hmb]
+        exact hb
+      · exact ih seen tail h r' h2
+    · rw [dedup_new seen a b rest hb] at h
+      rcases List.mem_cons.mp h with e | h1
+      · have hra : r = a := (Prod.mk.inj e).1
+        rcases List.mem_cons.mp hr' with e' | h2
+        · have hr'a : r' = a := (Prod.mk.inj e').1
+          omega
+        · have h3 : a ≤ r' := head (r', m) h2
+          omega
+      · rcases List.mem_cons.mp hr' with e' | h2
+        · exfalso
+          have hmb : m = b := (Prod.mk.inj e').2
+          have notin := (dedup_sub rest (b :: seen) (r, m) h1).2
+          apply notin
+          show m ∈ b :: seen
+          rw [hmb]
+          simp
+        · exact ih (b :: seen) tail h1 r' h2
+
+theorem cover_nodup (xs : List (Nat × Nat)) : ((cover xs).map Prod.snd).Nodup := by
+  unfold cover
+  exact dedup_nodup (stream xs) []
+
+theorem cover_exact (xs : List (Nat × Nat)) (m : Nat) :
+    m ∈ (cover xs).map Prod.snd ↔ ∃ r, (r, m) ∈ xs ∧ 1 ≤ r ∧ r ≤ 3 := by
+  unfold cover
+  constructor
+  · intro h
+    obtain ⟨⟨r, m'⟩, hp, e⟩ := List.mem_map.mp h
+    have e' : m' = m := e
+    have inStream := (dedup_sub (stream xs) [] (r, m') hp).1
+    obtain ⟨hx, lo, hi⟩ := (stream_mem xs (r, m')).mp inStream
+    rw [e'] at hx
+    exact ⟨r, hx, lo, hi⟩
+  · rintro ⟨r, hx, lo, hi⟩
+    have inStream : (r, m) ∈ stream xs := (stream_mem xs (r, m)).mpr ⟨hx, lo, hi⟩
+    obtain ⟨r', hr'⟩ := dedup_complete m (stream xs) [] (by simp) ⟨r, inStream⟩
+    exact List.mem_map.mpr ⟨(r', m), hr', rfl⟩
+
+theorem cover_min_rank (xs : List (Nat × Nat)) (r m : Nat) (h : (r, m) ∈ cover xs) :
+    (r, m) ∈ xs ∧ 1 ≤ r ∧ r ≤ 3 ∧ ∀ r', (r', m) ∈ xs → 1 ≤ r' → r' ≤ 3 → r ≤ r' := by
+  unfold cover at h
+  have inStream := (dedup_sub (stream xs) [] (r, m) h).1
+  obtain ⟨hx, lo, hi⟩ := (stream_mem xs (r, m)).mp inStream
+  refine ⟨hx, lo, hi, ?_⟩
+  intro r' hr' lo' hi'
+  have s : (r', m) ∈ stream xs := (stream_mem xs (r', m)).mpr ⟨hr', lo', hi'⟩
+  exact dedup_min r m (stream xs) [] (stream_sorted xs) h r' s
+
+theorem cover_sorted (xs : List (Nat × Nat)) :
+    (cover xs).Pairwise (fun a b => a.1 ≤ b.1) :=
+  List.Pairwise.sublist (dedup_sublist (stream xs) []) (stream_sorted xs)
 end EpubPolicy

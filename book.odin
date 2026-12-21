@@ -66,6 +66,10 @@ Owner :: struct {
 	lines: []Line_Cell,
 	control: Controller,
 	imported, importing: bool,
+	// Owner-thread visit guards. A cover visit excludes mutation and other
+	// visits. Raster visits only exclude a nested cover visit.
+	covering: bool,
+	rastering: u32,
 	counters: Stats,
 }
 

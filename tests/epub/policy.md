@@ -14,7 +14,18 @@ physical job identity check. Its unchanged outcome means that the running
 slot stays running and publication is false. It does not prove the lifetime
 of buffers, cancellation ordering in a worker, or the ZIP reader.
 
-The 633 comparisons in each build exercise 343 arithmetic cases, 49 serial
+Cover selection adds 16 theorems. For every finite list of ranked
+candidates (rank, member) in manifest order, scanning ranks 1 to 3 in order
+and dropping a member already offered (`cover`) offers each eligible member
+exactly once (`cover_nodup`, `cover_exact`), at its minimum rank
+(`cover_min_rank`) and in nondecreasing rank (`cover_sorted`). `rank_spec`
+gives legacy over hint over image. The rows below add 8 rank decisions and
+1885 selections over every list of up to three candidates with ranks 0 to 3
+and members 0 to 2, compared with an independent Python oracle that takes each
+member's smallest (rank, position) pair and sorts. Parsing, ZIP integrity and
+memory lifetime stay native test obligations.
+
+The 633 original comparisons in each build exercise 343 arithmetic cases, 49 serial
 cases, 121 window cases, 112 authority cases and 8 publication decisions. The
 publication decision (`publishes`) is the production guard that lets one
 accepted success replace the resident semantic payload, title and line hints

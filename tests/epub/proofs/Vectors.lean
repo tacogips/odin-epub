@@ -1,6 +1,17 @@
 import EpubPolicy
 open EpubPolicy
 
+-- Every candidate list of up to three items, first item varying slowest.
+def options : List (Nat × Nat) :=
+  (List.range 4).flatMap fun r => (List.range 3).map fun m => (r, m)
+
+def lists : Nat → List (List (Nat × Nat))
+  | 0 => [[]]
+  | n + 1 => options.flatMap fun o => (lists n).map fun rest => o :: rest
+
+def render (xs : List (Nat × Nat)) : String :=
+  if xs.isEmpty then "-" else ",".intercalate (xs.map fun p => s!"{p.1}.{p.2}")
+
 def main : IO Unit := do
   let big := 2^64 - 1
   let vals : List Nat := [0,1,2,3,2^32-1,big-1,big]
@@ -28,3 +39,10 @@ def main : IO Unit := do
     for d in [false, true] do
       for f in [false, true] do
         IO.println s!"p {a} {d} {f} {publishes a d f}"
+  for l in [false, true] do
+    for h in [false, true] do
+      for i in [false, true] do
+        IO.println s!"r {l} {h} {i} {rank l h i}"
+  for n in [0, 1, 2, 3] do
+    for xs in lists n do
+      IO.println s!"k {render xs} {render (cover xs)}"

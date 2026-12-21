@@ -13,7 +13,25 @@ SRC = Path("tests/epub/proofs")
 PROOF = SRC / "EpubPolicy.lean"
 THEOREMS = """charge_spec charge_success represented product_spec ledger_bound clipped issuance
 authority_spec stale stale_conditions abandon revoked_before_signal extent_spec fresh_or_max publish_iff
-publishes_spec rejected_preserves rejected_keeps_all nonsuccess_preserves install_spec""".split()
+publishes_spec rejected_preserves rejected_keeps_all nonsuccess_preserves install_spec
+rank_spec tier_mem stream_mem same_rank stream_sorted dedup_seen dedup_new dedup_sublist dedup_sub
+dedup_nodup dedup_complete dedup_min cover_nodup cover_exact cover_min_rank cover_sorted""".split()
+# 633 policy rows, 8 rank rows and every candidate list of up to three items
+# over ranks 0..3 and members 0..2.
+CASES = 633 + 8 + sum(12**n for n in range(4))
+
+
+def cover_oracle(items):
+    """Independent of the staged scan: each member's best (rank, position), sorted."""
+    best = {}
+    for position, (rank, member) in enumerate(items):
+        if 1 <= rank <= 3 and (member not in best or (rank, position) < best[member]):
+            best[member] = (rank, position)
+    return [(rank, member) for member, (rank, _) in sorted(best.items(), key=lambda kv: kv[1])]
+
+
+def spelled(items):
+    return ",".join(f"{rank}.{member}" for rank, member in items) or "-"
 
 
 def cases():
@@ -32,11 +50,17 @@ def cases():
         yield "t", flags, diff, flags == 15 and diff == 0
     for accepted, dropped, failed in product([False, True], repeat=3):
         yield "p", accepted, dropped, failed, accepted and not dropped and not failed
+    for legacy, hint, image in product([False, True], repeat=3):
+        yield "r", legacy, hint, image, 1 if legacy else 2 if hint else 3 if image else 0
+    options = [(rank, member) for rank in range(4) for member in range(3)]
+    for n in range(4):
+        for items in product(options, repeat=n):
+            yield "k", spelled(items), spelled(cover_oracle(items))
 
 
 def compare(label, text):
     rows = [" ".join(str(field).lower() for field in case) for case in cases()]
-    if len(rows) != 633 or len(set(rows)) != 633:
+    if len(rows) != CASES or len(set(rows)) != CASES:
         raise ValueError("invalid independent oracle")
     for i, (actual, expected) in enumerate(zip(text.splitlines(), rows, strict=True)):
         if actual != expected:
@@ -109,7 +133,7 @@ def check(evidence):
             exe = work / ("policy-" + mode)
             invoke(log, odin, "build", "tests/epub/vectors", "-vet", "-o:" + mode, f"-out:{exe}")
             compare(mode, invoke(log, exe))
-            print(mode, "633 EPUB policy cases matched Lean and Python", file=log)
+            print(mode, CASES, "EPUB policy cases matched Lean and Python", file=log)
     with (evidence / "odin-tests.log").open("x") as log:
         for mode in ("none", "speed"):
             for package in ("policy", "tests/epub/policy"):
@@ -121,7 +145,7 @@ def check(evidence):
                 print(package, mode, "unit tests passed", file=log)
     if any(p.read_bytes() != data for p, data in before.items()):
         raise ValueError("EPUB policy changed during verification")
-    print("EPUB policy: 20 audited theorems, 633 cases matched in both builds", flush=True)
+    print(f"EPUB policy: {len(THEOREMS)} audited theorems, {CASES} cases matched in both builds", flush=True)
 
 
 if __name__ == "__main__":

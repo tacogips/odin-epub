@@ -1,7 +1,7 @@
 """Regression test for the mise task wiring (pure, no build, no network).
 
 Controls: every verify gate exists, depends on build:raven and runs through
-`raven builds run`; `test` depends on all five gates; no task chains several
+`raven builds run`; `test` depends on all six gates; no task chains several
 task names as positional arguments.
 """
 import tomllib
@@ -9,7 +9,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-GATES = ["verify:packages", "verify:epub-core", "verify:epub-zip", "verify:epub-demand", "verify:epub-policy"]
+GATES = ["verify:packages", "verify:epub-core", "verify:epub-zip", "verify:epub-demand", "verify:epub-cover",
+         "verify:epub-policy"]
 
 
 class MiseTasks(unittest.TestCase):

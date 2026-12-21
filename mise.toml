@@ -74,6 +74,11 @@ description = "Check the demand model, replay it through the public API and muta
 depends = ["build:raven"]
 run = ".raven/raven builds run -- python -B tests/epub/check_demand.py"
 
+[tasks."verify:epub-cover"]
+description = "Check the cover model, replay it through production decisions and mutate guards"
+depends = ["build:raven"]
+run = ".raven/raven builds run -- python -B tests/epub/check_cover.py"
+
 [tasks."verify:epub-policy"]
 description = "Audit Lean proofs and compare policy vectors across Lean, Python and Odin"
 depends = ["build:raven"]
@@ -84,4 +89,4 @@ run = [
 
 [tasks.test]
 description = "Run every verification gate"
-depends = ["verify:packages", "verify:epub-core", "verify:epub-zip", "verify:epub-demand", "verify:epub-policy"]
+depends = ["verify:packages", "verify:epub-core", "verify:epub-zip", "verify:epub-demand", "verify:epub-cover", "verify:epub-policy"]

@@ -115,6 +115,51 @@ budgets 64 MiB of compressed input and 64 MiB of expanded output per visit. The
 library does no decoding and has no display dependency. Remote or malformed
 images keep their text.
 
+### Cover images
+
+`visit_cover_rasters(&book, user, visit)` offers candidate cover images to a
+synchronous callback `visit(user, key, data) -> Cover_Decision`. It needs only an
+open book, so no chapter has to be demanded first. Candidates come in three
+tiers. The first is the manifest item named by the first `meta` in the metadata
+whose trimmed `name` is `cover` and whose trimmed `content` is nonempty. The
+content must equal the trimmed manifest ID exactly and a missing target never
+promotes a later `meta`. The second is every item whose `properties` contain a
+whole `cover-image` token. The third is every other item with a trimmed media
+type of `image/` and a nonempty subtype. Names, tokens and media types compare
+ignoring ASCII case. IDs and paths stay exact. Manifest order breaks ties in
+each tier and an archive member is offered once, at its best tier, however many
+items name it. References resolve through the same checked, OPF-relative rules
+as chapters. There is no raw path, filename or network fallback.
+
+Only members with a PNG, JPEG, GIF or WebP name whose bytes carry the matching
+signature are offered. The bytes are borrowed read-only for the call, so copy
+them before returning if they must live longer. `key` equals the key
+`visit_rasters` reports for the same member. The callback returns `Decline` to
+move on, `Accept` to stop with `Done` or `Cancel` to stop with `Abandoned` and
+`Cancelled`. A signature cannot certify decoding or rendering, so the caller
+decides whether an image works.
+
+| Result | Meaning |
+| --- | --- |
+| `Done` | the callback accepted an image |
+| `Abandoned`, `Cancelled` | the callback cancelled |
+| `Absent` | every candidate was declined or skipped and none was damaged |
+| `Failed`, `Corrupt`, `Asset` | no acceptance and at least one empty, mislabeled or corrupt member |
+| `Failed`, `Limit`, `Asset` | the per-member or total byte limit stopped the visit |
+| `Failed`, `Out_Of_Memory`, `Asset` | scratch or the member buffer could not be allocated |
+| `Rejected`, `Invalid`, `Closed` or `Busy` | refused before any work, with no callback |
+
+Damage is only remembered, so a later acceptance, cancellation or hard failure
+wins. A visit pays for each member before opening it, at most 20 MiB compressed
+and 16 MiB expanded per member and 64 MiB of each in total, with no refunds for
+damaged or declined members. Unresolved, unsafe, missing and unsupported items
+are skipped. A cover hint adds no admission rule, so books that opened before
+still open and indexes keep their version. A visit holds the owner for its whole
+duration. From inside the callback, close, destroy, import, demand, job
+publication, lease release, another cover visit and `visit_rasters` are refused
+with `Busy`, while `run` on a worker and read-only views keep working. Leases and
+jobs issued earlier stay valid.
+
 ## Full import and reopening
 
 On an unused cold book call `import_all(&book, &summary)` on a worker.
@@ -162,7 +207,7 @@ Raven placement before it builds `.raven/raven`. Every gate uses
 checkout's Raven home: removed on success, kept and reported on failure.
 
 ```sh
-mise run --jobs 1 test          # all five gates, in order
+mise run --jobs 1 test          # all six gates, in order
 mise run verify:packages        # one gate at a time
 ```
 
@@ -172,7 +217,15 @@ mise run verify:packages        # one gate at a time
 | `verify:epub-core` | the public caller builds against this checkout and a vendor-free copy of the production sources (debug and `-o:speed`); stored/deflated NAV/NCX books give exact T1,T2,T1 Japanese pages, ranges, blocks, image fallback, link targets and TOC lines; lazy, full import and indexed output agree; six malformed inputs, allocation sweep, handle refusals, oversize ID and deep nesting; the Noko caller above |
 | `verify:epub-zip` | seekable, signed and unsigned descriptor archives, hostile headers, CRC, deflate and trailing data, OPF allocation failure, navigation fallback, in debug and speed builds with memory tracking |
 | `verify:epub-demand` | Quint safety and eight directed scenarios plus 100 traces of 40 steps for seeds 12345 and 67890, all 208 replayed through the public Odin API; image, link, HTML recovery, rollback and codec checks; three stale-publication mutants must each fail with one specific assertion after a pristine pass |
-| `verify:epub-policy` | 20 Lean theorems with allowed axioms only, checker negatives, and 633 evaluations compared across Lean, independent Python and production Odin in both builds |
+| `verify:epub-cover` | Quint cover model with ten directed runs and 100 traces of 30 steps for seeds 12345 and 67890, replayed state by state through the production policy decisions in debug and speed builds, then four disposable policy copies that each reverse priority, bypass deduplication, admit an overrun or ignore cancellation must fail with the intended mismatch before a clean restored replay |
+| `verify:epub-policy` | 36 Lean theorems with allowed axioms only, including cover selection (every eligible member exactly once at its minimum rank, in rank order), checker negatives, and 2526 evaluations compared across Lean, independent Python and production Odin in both builds |
+
+`verify:epub-core` also drives the public cover visit on real archives with stored
+and deflated images, Unicode and escaped paths, duplicates, missing, unsafe,
+unsupported, empty, mislabeled and corrupt members, hint tiers, case and
+whitespace variants, byte limits at their boundaries, reentry from the callback,
+old leases and jobs, handle states and an allocation failure sweep. Root unit
+tests under `verify:epub-zip` cover ranks, order, debits and outcomes.
 
 The proofs cover arithmetic, windows, issuance and publication decisions. They
 do not establish parser or allocator safety. See `tests/epub/archive.md`,

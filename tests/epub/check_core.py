@@ -474,6 +474,7 @@ def check_noko(exe, work, mode):
 
 
 def main(work):
+    import cover_books
     work.mkdir(parents=True, exist_ok=True)
     clean = stage(work / "copy", False)
     for mode in ("checked", "speed"):
@@ -485,6 +486,8 @@ def main(work):
             check_bad(exe, work, label)
             check_stale(exe, work, label)
             check_limits(exe, work, label)
+            # The byte-limit archives expand to over 100 MiB, so only the checkout build runs them.
+            cover_books.check(exe, work, label, target == "checkout")
         check_noko(build(NOKO, mode, work, "noko"), work, mode)
     print("EPUB core verified")
 

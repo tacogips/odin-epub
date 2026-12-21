@@ -43,4 +43,42 @@ main :: proc() {
 	for flags in 0 ..< 8 {
 		fmt.println("p", flags&4 != 0, flags&2 != 0, flags&1 != 0, p.publishes(flags&4 != 0, flags&2 != 0, flags&1 != 0))
 	}
+	for flags in 0 ..< 8 {
+		legacy, hint, image := flags&4 != 0, flags&2 != 0, flags&1 != 0
+		fmt.println("r", legacy, hint, image, p.cover_rank(legacy, hint, image))
+	}
+	// Every list of up to three candidates over ranks 0..3 and members 0..2.
+	// Option index is rank*3+member and the first item varies slowest.
+	for n in 0 ..= 3 {
+		total := 1
+		for _ in 0 ..< n {total *= 12}
+		for code in 0 ..< total {
+			candidates: [3]p.Cover_Candidate
+			rest := code
+			for i := n-1; i >= 0; i -= 1 {
+				option := rest % 12
+				rest /= 12
+				candidates[i] = {rank = u8(option / 3), member = i32(option % 3)}
+			}
+			seen: [1]u64
+			out: [3]u32
+			count, _ := p.cover_order(candidates[:n], seen[:], out[:])
+			fmt.println("k", render(candidates[:n]), render_order(candidates[:n], out[:count]))
+		}
+	}
+}
+
+render :: proc(items: []p.Cover_Candidate) -> string {
+	if len(items) == 0 {return "-"}
+	text := ""
+	for item, i in items {
+		text = fmt.tprintf("%s%s%d.%d", text, "," if i > 0 else "", item.rank, item.member)
+	}
+	return text
+}
+
+render_order :: proc(items: []p.Cover_Candidate, order: []u32) -> string {
+	picked: [3]p.Cover_Candidate
+	for position, i in order {picked[i] = items[position]}
+	return render(picked[:len(order)])
 }

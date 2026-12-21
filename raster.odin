@@ -49,9 +49,12 @@ matches_raster :: proc(format: Raster_Format, data: []byte) -> bool {
 visit_rasters :: proc(l: ^Lease,user: rawptr,visit: Raster_Visitor,cached: Raster_Cached = nil) {
 	v,why := view(l)
 	if why.code != .None || visit == nil || l.visiting {return}
+	o := owner(l.book)
+	if o.covering {return}
 	l.visiting = true
 	defer l.visiting = false
-	o := owner(l.book)
+	o.rastering += 1
+	defer o.rastering -= 1
 	base := o.index.rows[v.index].member.key
 	// Bound both compressed work and output, including failed loads.
 	left := u64(MAX_RASTER_OUTPUT_BYTES)

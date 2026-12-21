@@ -106,6 +106,7 @@ request :: proc(b: ^Book, i: u32, target := Target{}) -> (Status,Cause) {
 	if o == nil {return reject(.Invalid)}
 	c := &o.control
 	if c.closed {return reject(.Closed)}
+	if o.covering {return reject(.Busy)}
 	lo, hi, valid := policy.window(i,count(b))
 	if !valid || !policy.target_valid(target) {return reject(.Invalid)}
 	generation, ok := policy.issue(c.generation,SERIAL_LIMIT)
@@ -150,7 +151,7 @@ retry :: proc(b: ^Book, i: u32) -> (Status,Cause) {
 	c := &o.control
 	if c.closed {return reject(.Closed)}
 	if i >= count(b) {return reject(.Invalid)}
-	if c.physical != nil {return reject(.Busy)}
+	if c.physical != nil || o.covering {return reject(.Busy)}
 	s := lookup(c,i)
 	if s == nil || s.state != .Failed {return reject(.Invalid)}
 	s.state, s.cause = .Wanted, {}
@@ -164,7 +165,7 @@ refresh :: proc(b: ^Book, i: u32) -> (Status,Cause) {
 	if c.closed {return reject(.Closed)}
 	s := lookup(c,i)
 	if s == nil || s.state != .Ready {return reject(.Invalid)}
-	if c.physical != nil {return reject(.Busy)}
+	if c.physical != nil || o.covering {return reject(.Busy)}
 	if i == c.focus {
 		gen, ok := policy.issue(c.generation,SERIAL_LIMIT)
 		if !ok {return reject(.Exhausted)}
@@ -196,6 +197,7 @@ peek_jump :: proc(b: ^Book) -> (Resolved_Jump,Status,Cause) {
 }
 
 take_jump :: proc(b: ^Book) -> (Resolved_Jump,Status,Cause) {
+	if o := owner(b); o != nil && o.covering {return {},.Rejected,{code=.Busy,phase=.API}}
 	j,st,why := peek_jump(b)
 	if st == .Ready {clear_target(&owner(b).control)}
 	return j,st,why
@@ -206,6 +208,7 @@ cancel :: proc(b: ^Book) -> (Status,Cause) {
 	if o == nil {return reject(.Invalid)}
 	c := &o.control
 	if c.closed {return reject(.Closed)}
+	if o.covering {return reject(.Busy)}
 	revoke(c)
 	c.focused,c.focus = false,0
 	clear_target(c)
@@ -216,6 +219,7 @@ cancel :: proc(b: ^Book) -> (Status,Cause) {
 close :: proc(b: ^Book) -> Cause {
 	o := owner(b)
 	if o == nil {return {code=.Invalid,phase=.API}}
+	if o.covering {return {code=.Busy,phase=.API}}
 	if !o.control.closed {
 		_, _ = cancel(b)
 		o.control.closed = true
@@ -226,7 +230,7 @@ close :: proc(b: ^Book) -> Cause {
 destroy :: proc(b: ^Book) -> Cause {
 	o := owner(b)
 	if o == nil {return {code=.Invalid,phase=.API}}
-	if !o.control.closed || o.control.physical != nil || inspect(b).pins != 0 {return {code=.Busy,phase=.API}}
+	if o.covering || !o.control.closed || o.control.physical != nil || inspect(b).pins != 0 {return {code=.Busy,phase=.API}}
 	free_owner(o)
 	b^ = {}
 	return {}

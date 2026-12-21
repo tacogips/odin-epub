@@ -121,6 +121,7 @@ import_all :: proc(b: ^Book, out: ^Summary, visit: Visitor = nil, user: rawptr =
 	o := owner(b)
 	if o == nil || out == nil || out.state != nil {return {code=.Invalid,phase=.API}}
 	if o.control.closed {return {code=.Closed,phase=.API}}
+	if o.covering {return {code=.Busy,phase=.API}}
 	if o.imported || o.control.generation != 0 || o.control.physical != nil || inspect(b).pins != 0 {
 		return {code=.Busy,phase=.API}
 	}
