@@ -1,0 +1,124 @@
+"""Verify the arithmetic and authority subset of the EPUB design. No reader verdict."""
+from itertools import product
+import os
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+SRC = Path("tests/epub/proofs")
+PROOF = SRC / "EpubPolicy.lean"
+THEOREMS = """charge_spec charge_success represented product_spec ledger_bound clipped issuance
+authority_spec stale stale_conditions abandon revoked_before_signal extent_spec fresh_or_max publish_iff
+publishes_spec rejected_preserves rejected_keeps_all nonsuccess_preserves install_spec""".split()
+
+
+def cases():
+    limit = 2**64 - 1
+    small = 2**32 - 1
+    values = [0, 1, 2, 3, small, limit-1, limit]
+    for a, b in product(values, repeat=2):
+        yield "i", a, b, a+1 if a < b else a, a < b
+        for c in values:
+            ok = a+b <= c
+            yield "c", a, b, c, a+b if ok else a, ok, ok, a*b <= c
+    for n, f in product([*range(9), small-1, small], repeat=2):
+        visible = [i for i in (f-1, f, f+1) if 0 <= i < n and f < n]
+        yield "w", n, f, min(visible, default=0), max(visible, default=0), bool(visible)
+    for flags, diff in product(range(16), range(7)):
+        yield "t", flags, diff, flags == 15 and diff == 0
+    for accepted, dropped, failed in product([False, True], repeat=3):
+        yield "p", accepted, dropped, failed, accepted and not dropped and not failed
+
+
+def compare(label, text):
+    rows = [" ".join(str(field).lower() for field in case) for case in cases()]
+    if len(rows) != 633 or len(set(rows)) != 633:
+        raise ValueError("invalid independent oracle")
+    for i, (actual, expected) in enumerate(zip(text.splitlines(), rows, strict=True)):
+        if actual != expected:
+            raise ValueError(f"{label} row {i}: got {actual!r}, expected {expected!r}")
+
+
+def audit(text):
+    found = re.findall(r"^'EpubPolicy\.(\w+)' (.*)$", text, re.M)
+    if [name for name, _ in found] != THEOREMS:
+        raise ValueError("missing, duplicated or unexpected theorem report")
+    for name, desc in found:
+        if desc == "does not depend on any axioms":
+            continue
+        result = re.fullmatch(r"depends on axioms: \[([^\]]+)\]", desc)
+        if not result or set(result[1].split(", ")) - {"propext", "Classical.choice", "Quot.sound"}:
+            raise ValueError(f"unapproved assumptions for {name}: {desc}")
+
+
+def check(evidence):
+    evidence = evidence.resolve(strict=True)
+    home = Path(subprocess.check_output([str(ROOT / ".raven/raven"), "home"], cwd=ROOT, text=True).strip()).resolve()
+    if not any(evidence.is_relative_to(base) for base in ((ROOT / ".raven").resolve(), home)) or not evidence.is_dir():
+        raise ValueError("use a directory under the checkout's Raven home")
+    work = Path(tempfile.mkdtemp(dir=evidence, prefix="policy."))
+    env = dict(os.environ, LEAN_PATH=str(work), RAVEN_LEAN_SRC=str(SRC), RAVEN_LEAN_OLEAN=str(work))
+
+    lean = subprocess.check_output(["mise", "which", "lean"], cwd=ROOT, text=True).strip()
+    odin = subprocess.check_output(["mise", "which", "odin"], cwd=ROOT, text=True).strip()
+
+    def invoke(log, *cmd, both=False):
+        print("$", shlex.join(map(str, cmd)), file=log, flush=True)
+        result = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True, timeout=480)
+        print(result.stdout, result.stderr, sep="", end="", file=log)
+        print("exit", result.returncode, file=log, flush=True)
+        result.check_returncode()
+        return result.stdout + result.stderr if both else result.stdout
+
+    inputs = [PROOF, SRC / "Vectors.lean", Path("tests/epub/vectors/main.odin"),
+              *Path("policy").glob("*.odin")]
+    before = {p: p.read_bytes() for p in inputs}
+    with (evidence / "lean.log").open("x") as log:
+        if re.findall(r"^theorem (\w+)", PROOF.read_text(), re.M) != THEOREMS:
+            raise ValueError("proof inventory changed")
+        # `raven lean` looks for lean-odin/ in the working directory, which a consumer
+        # checkout does not have, so run the same two steps against the pinned submodule.
+        audit_tool = "vendor/raven/lean-odin/audit_axioms.py"
+        env["RAVEN_TOOL_LEAN"] = lean
+        root = str(ROOT / SRC)
+        invoke(log, lean, "-DwarningAsError=true", f"--root={root}", PROOF)
+        if "axiom audit ok" not in invoke(log, sys.executable, "-B", audit_tool, "axioms", PROOF):
+            raise ValueError("missing Raven axiom audit")
+        invoke(log, lean, "-DwarningAsError=true", f"--root={root}", "-o", work / "EpubPolicy.olean", PROOF)
+        if "definition audit ok" not in invoke(log, sys.executable, "-B", audit_tool, "defs", PROOF):
+            raise ValueError("missing Raven definition audit")
+        report = work / "Report.lean"
+        report.write_text("import EpubPolicy\n" + "".join(f"#print axioms EpubPolicy.{name}\n" for name in THEOREMS))
+        audit(invoke(log, lean, report))
+        print("audited", len(THEOREMS), "EPUB policy theorems", file=log)
+    with (evidence / "vectors.log").open("x") as log:
+        compare("Lean", invoke(log, lean, "--run", SRC / "Vectors.lean"))
+        for mode in ("none", "speed"):
+            exe = work / ("policy-" + mode)
+            invoke(log, odin, "build", "tests/epub/vectors", "-vet", "-o:" + mode, f"-out:{exe}")
+            compare(mode, invoke(log, exe))
+            print(mode, "633 EPUB policy cases matched Lean and Python", file=log)
+    with (evidence / "odin-tests.log").open("x") as log:
+        for mode in ("none", "speed"):
+            for package in ("policy", "tests/epub/policy"):
+                out = invoke(log, odin, "test", package, "-vet", "-o:" + mode,
+                             "-define:ODIN_TEST_TRACK_MEMORY=true", "-define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true",
+                             f"-out:{work / ('test-' + mode)}", both=True)
+                if "All tests were successful." not in out or "skipped" in out.lower():
+                    raise ValueError(f"{package} {mode}: tests did not all pass")
+                print(package, mode, "unit tests passed", file=log)
+    if any(p.read_bytes() != data for p, data in before.items()):
+        raise ValueError("EPUB policy changed during verification")
+    print("EPUB policy: 20 audited theorems, 633 cases matched in both builds", flush=True)
+
+
+if __name__ == "__main__":
+    os.chdir(ROOT)
+    given = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("RAVEN_RUN_DIR")
+    if not given:
+        raise SystemExit("run through `.raven/raven builds run --` or pass a directory")
+    check(Path(given))

@@ -48,3 +48,40 @@ test ! -L "$expected" && test -L .raven && test -d .raven || exit 1
 test "$(.raven/raven builds path)" = "$expected"
 test "$(.raven/raven home)" = "$expected"
 """
+
+# Every gate runs in a private, foreground `raven builds run` directory under the
+# checkout's Raven home. Raven removes it on success and keeps it on failure.
+[tasks."verify:packages"]
+description = "Check package boundaries, exact compiler closure and native links"
+depends = ["build:raven"]
+run = [
+  "python -B tests/epub/test_mise_tasks.py",
+  ".raven/raven builds run -- python -B tests/epub/check_packages.py",
+]
+
+[tasks."verify:epub-core"]
+description = "Run the public caller against this checkout and a vendor-free copy"
+depends = ["build:raven"]
+run = ".raven/raven builds run -- python -B tests/epub/check_core.py"
+
+[tasks."verify:epub-zip"]
+description = "Verify bounded ZIP and package indexing against Python-generated archives"
+depends = ["build:raven"]
+run = ".raven/raven builds run -- python -B tests/epub/check_zip.py"
+
+[tasks."verify:epub-demand"]
+description = "Check the demand model, replay it through the public API and mutate stale publication"
+depends = ["build:raven"]
+run = ".raven/raven builds run -- python -B tests/epub/check_demand.py"
+
+[tasks."verify:epub-policy"]
+description = "Audit Lean proofs and compare policy vectors across Lean, Python and Odin"
+depends = ["build:raven"]
+run = [
+  "python -B tests/epub/test_policy_checker.py",
+  ".raven/raven builds run -- python -B tests/epub/check_policy.py",
+]
+
+[tasks.test]
+description = "Run every verification gate"
+depends = ["verify:packages", "verify:epub-core", "verify:epub-zip", "verify:epub-demand", "verify:epub-policy"]
