@@ -12,7 +12,9 @@ import "policy"
 @(private) MAX_COMPRESSED_BYTES :: 20 << 20
 @(private) MAX_ENTRY_BYTES :: 16 << 20
 @(private) MAX_FILENAME_BYTES :: 4096
-@(private) MAX_REFERENCE_BYTES :: 2048
+@(private) MAX_REFERENCE_BYTES :: policy.MAX_FRAGMENT_BYTES
+@(private) MAX_TEXT_FIELD_BYTES :: 4096
+@(private) MAX_XML_EVENTS :: 2_000_000
 @(private) MAX_XML_DEPTH :: 96
 @(private) MAX_CHAPTER_IMAGES :: 512
 @(private) WINDOW_SIZE :: 3 // previous, current and next chapter

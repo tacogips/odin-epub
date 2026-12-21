@@ -119,7 +119,7 @@ chapter_next :: proc(x: ^Control_XML, c: ^Chapter_Cursor) -> (Control_Kind, Cont
 	c.line_break,c.image,c.svg = false,false,false
 	for {
 		if !x.pop && x.pos == len(x.data) && x.depth == 0 {return .Done,.None}
-		if x.events >= 2_000_000 {return .Done,.Limit}
+		if x.events >= MAX_XML_EVENTS {return .Done,.Limit}
 		x.events += 1
 		if x.pop || c.unwind > 0 || x.pos == len(x.data) {
 			x.pop = false

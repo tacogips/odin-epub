@@ -48,14 +48,14 @@ emit_index :: proc(w: ^Index_Writer, v: Index_View) {
 	emit_bytes(w,string(digest[:]))
 	for path,i in v.paths {
 		emit_field(w,path,MAX_REFERENCE_BYTES)
-		emit_field(w,v.titles[i],4096)
+		emit_field(w,v.titles[i],MAX_TEXT_FIELD_BYTES)
 	}
 	for row in v.rows {
 		emit_number(w,row.index)
 		emit_number(w,u32(row.depth))
 		emit_number(w,u32(row.has_line))
 		emit_number(w,row.line_index)
-		emit_field(w,row.label,4096)
+		emit_field(w,row.label,MAX_TEXT_FIELD_BYTES)
 		emit_field(w,row.fragment,MAX_REFERENCE_BYTES)
 	}
 }
@@ -128,7 +128,7 @@ open_indexed :: proc(dst: ^Book, data: []byte, filename: string, record: []byte,
 	defer delete(v.rows,a)
 	for i in 0..<int(n) {
 		v.paths[i] = read_field(&r,read_number(&r),MAX_REFERENCE_BYTES)
-		v.titles[i] = read_field(&r,read_number(&r),4096)
+		v.titles[i] = read_field(&r,read_number(&r),MAX_TEXT_FIELD_BYTES)
 		if r.failed {return stale}
 	}
 	for &row in v.rows {
@@ -138,7 +138,7 @@ open_indexed :: proc(dst: ^Book, data: []byte, filename: string, record: []byte,
 		if depth > 15 || present > 1 {return stale}
 		row.depth,row.has_line = u8(depth),present == 1
 		row.line_index = read_number(&r)
-		row.label = read_field(&r,read_number(&r),4096)
+		row.label = read_field(&r,read_number(&r),MAX_TEXT_FIELD_BYTES)
 		row.fragment = read_field(&r,read_number(&r),MAX_REFERENCE_BYTES)
 		if r.failed {return stale}
 	}

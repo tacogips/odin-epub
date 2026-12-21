@@ -48,11 +48,11 @@ restore_index :: proc(o: ^Owner, v: ^Index_View) -> Cause {
 	   (v.source != .Spine && v.source != .Nav && v.source != .Ncx) ||
 	   (v.source == .Spine && len(v.rows) != n) {return stale}
 	for r,i in o.index.rows {
-		if v.paths[i] != r.member.key || v.titles[i] == "" || !index_text(v.titles[i],4096) {return stale}
+		if v.paths[i] != r.member.key || v.titles[i] == "" || !index_text(v.titles[i],MAX_TEXT_FIELD_BYTES) {return stale}
 	}
 	size: u64
 	for r,i in v.rows {
-		if r.index >= v.count || r.depth > 15 || r.label == "" || !index_text(r.label,4096) ||
+		if r.index >= v.count || r.depth > 15 || r.label == "" || !index_text(r.label,MAX_TEXT_FIELD_BYTES) ||
 		   !index_text(r.fragment,MAX_REFERENCE_BYTES) || (!r.has_line && r.line_index != 0) ||
 		   r.line_index > 16*1024*1024 {return stale}
 		if v.source == .Spine && (r.index != u32(i) || r.label != v.titles[i] || r.depth != 0 || r.fragment != "") {return stale}

@@ -150,7 +150,7 @@ control_next :: proc(x: ^Control_XML) -> (Control_Kind, Control_Error) {
 			if x.depth != 0 || !x.seen {return .Done, .Markup}
 			return .Done, .None
 		}
-		if x.events >= 2_000_000 {return .Done, .Limit}
+		if x.events >= MAX_XML_EVENTS {return .Done, .Limit}
 		x.events += 1
 		if x.pop {
 			x.pop = false

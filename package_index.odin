@@ -31,7 +31,7 @@ Package_Index :: struct {
 
 @(private)
 Package_Text :: struct {
-	bytes: [4096]byte,
+	bytes: [MAX_TEXT_FIELD_BYTES]byte,
 	n: int,
 }
 
@@ -170,7 +170,7 @@ package_index :: proc(data, scratch: []byte, opf, fallback: string, members: []Z
 		p.reserved, row.member = amount, item.member
 	}
 	if p.title == "" {
-		if len(fallback) > 4096 {return {}, .Limit}
+		if len(fallback) > MAX_TEXT_FIELD_BYTES {return {}, .Limit}
 		p.title = fallback
 	}
 	return p, .None

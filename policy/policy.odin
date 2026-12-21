@@ -2,6 +2,8 @@ package policy
 
 import "core:unicode/utf8"
 
+MAX_FRAGMENT_BYTES :: 2048
+
 Target_Kind :: enum u8 { Top, Fragment, Line, Search }
 Target :: struct {
 	kind: Target_Kind,
@@ -16,7 +18,7 @@ target_valid :: proc(target: Target) -> bool {
 	case .Top:
 		return len(target.fragment) == 0 && target.line == 0 && target.token == 0
 	case .Fragment:
-		if len(target.fragment) == 0 || len(target.fragment) > 2048 || target.line != 0 || target.token != 0 || !utf8.valid_string(target.fragment) {return false}
+		if len(target.fragment) == 0 || len(target.fragment) > MAX_FRAGMENT_BYTES || target.line != 0 || target.token != 0 || !utf8.valid_string(target.fragment) {return false}
 		for b in transmute([]u8)target.fragment {
 			if b == 0 {return false}
 		}
