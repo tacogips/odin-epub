@@ -1,0 +1,50 @@
+[tools]
+python = "3.13.18"
+odin = "dev-2026-12"
+java = "temurin-21.0.13.1+2.0.LTS"
+
+[tools."github:quint-co/quint"]
+version = "0.35.0"
+format = "raw"
+bin = "quint"
+
+[tools."github:quint-co/quint".platforms]
+macos-x64 = { asset_pattern = "quint-macos-amd64" }
+macos-arm64 = { asset_pattern = "quint-macos-arm64" }
+linux-x64 = { asset_pattern = "quint-linux-amd64" }
+linux-arm64 = { asset_pattern = "quint-linux-arm64" }
+windows-x64 = { asset_pattern = "quint-pc-amd64.exe", bin = "quint.exe" }
+[tools."github:leanprover/lean4"]
+version = "4.36.0"
+strip_components = 1
+bin_path = "bin"
+filter_bins = ["lean", "lake"]
+
+[tools."github:leanprover/lean4".platforms]
+macos-x64 = { asset_pattern = "lean-*-darwin.tar.zst" }
+macos-arm64 = { asset_pattern = "lean-*-darwin_aarch64.tar.zst" }
+linux-x64 = { asset_pattern = "lean-*-linux.tar.zst" }
+linux-arm64 = { asset_pattern = "lean-*-linux_aarch64.tar.zst" }
+windows-x64 = { asset_pattern = "lean-*-windows.tar.zst" }
+
+[tasks."build:raven"]
+run = """
+set -eu
+expected=$(python -IB vendor/raven/cli/build_paths.py --project . --print-path)
+test ! -L "$expected"
+if [ -e .raven ] || [ -L .raven ]; then
+  active=$(python -IB vendor/raven/cli/build_paths.py --project . --print-home)
+  test -L .raven && test -d .raven && test "$active" = "$expected" || exit 1
+fi
+python -IB vendor/raven/cli/build_paths.py --project .
+output=$(python -IB vendor/raven/cli/build_paths.py --project . --print-home)
+test ! -L "$expected" && test -L .raven && test -d .raven && test "$output" = "$expected" || exit 1
+odin build vendor/raven/cli -out:.raven/raven
+.raven/raven self-link .raven
+test "$(.raven/raven builds path)" = "$expected"
+test "$(.raven/raven home)" = "$expected"
+.raven/raven builds prepare
+test ! -L "$expected" && test -L .raven && test -d .raven || exit 1
+test "$(.raven/raven builds path)" = "$expected"
+test "$(.raven/raven home)" = "$expected"
+"""
