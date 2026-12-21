@@ -95,7 +95,7 @@ convert :: proc(j: ^Job, data: []byte) -> Cause {
 			id := control_attr(&x,"id")
 			if id != "" {
 				if len(id) > MAX_REFERENCE_BYTES {return limit}
-				if !body_room(&w,&s.marks,s.nmarks,1,65536) {return {code=w.err,phase=.Decode}}
+				if !body_room(&w,&s.marks,s.nmarks,1,MAX_CHAPTER_ITEMS) {return {code=w.err,phase=.Decode}}
 				s.marks[s.nmarks] = {id,s.last_line}
 				s.nmarks += 1
 			}
@@ -114,19 +114,18 @@ convert :: proc(j: ^Job, data: []byte) -> Cause {
 			if f.block && !f.hidden && w.n > 0 {
 				w.breaks = 1 if stack[x.depth].level > 0 else 2
 			}
+		case .Image, .SVG_Image:
+			f := stack[x.depth]
+			if f.hidden {continue}
+			if why := image_text(&w,j,f,&x,event == .SVG_Image); why.code != .None {return why}
+		case .Line_Break:
+			if stack[x.depth].hidden {continue}
+			w.breaks += 1
+			if heading_depth != 0 {heading.space = heading.value.n > 0}
 		case .Text:
 			f := stack[x.depth]
 			if title_depth > 0 && title_depth == x.depth && !title_append(&head,x.text) {return limit}
 			if f.hidden {continue}
-			if cursor.image {
-				if why := image_text(&w,j,f,&x,cursor.svg); why.code != .None {return why}
-				continue
-			}
-			if cursor.line_break {
-				w.breaks += 1
-				if heading_depth != 0 {heading.space = heading.value.n > 0}
-				continue
-			}
 			if heading_depth != 0 && !title_append(&heading,x.text) {return limit}
 			body_text(&w,j,f,x.text)
 		}

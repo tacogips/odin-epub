@@ -17,7 +17,7 @@ Zip_Member :: struct {
 zip_directory :: proc(data: []u8, storage: []Zip_Member, scratch: []u64) -> ([]Zip_Member, bool) {
 	if len(data) > MAX_ARCHIVE_BYTES {return nil, false}
 	ending, ok := zip_end(data)
-	if !ok || ending.count > 16384 || ending.directory_size > MAX_ENTRY_BYTES {return nil, false}
+	if !ok || ending.count > MAX_ZIP_MEMBERS || ending.directory_size > MAX_ENTRY_BYTES {return nil, false}
 	count := int(ending.count)
 	if len(storage) < count || len(scratch) < count {return nil, false}
 	members, extents := storage[:count], scratch[:count]

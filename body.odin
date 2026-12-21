@@ -1,6 +1,7 @@
 package epub
 
 import "core:strconv"
+import "core:strings"
 import "policy"
 
 @(private)
@@ -18,7 +19,7 @@ Body :: struct {
 	n, ns, nb, attached, breaks: int,
 	link, last_link: int,
 	space, pre_start, pre_lf: bool,
-	lists: [16]List_Level,
+	lists: [MAX_LIST_DEPTH]List_Level,
 	err: Error,
 }
 
@@ -41,7 +42,7 @@ body_room :: proc(w: ^Body, dst: ^[]$T, used, amount, ceiling: int) -> bool {
 // display, including generated prefixes. Never keep pointers across growth.
 @(private)
 body_write :: proc(w: ^Body, text: string, style := Text_Span{}) {
-	if len(text) == 0 || !body_room(w,&w.s.bytes,w.n,len(text),8*1024*1024) {return}
+	if len(text) == 0 || !body_room(w,&w.s.bytes,w.n,len(text),MAX_CHAPTER_BYTES) {return}
 	start := w.n
 	w.n += copy(w.s.bytes[w.n:],text)
 	if style == {} {return}
@@ -55,7 +56,7 @@ body_write :: proc(w: ^Body, text: string, style := Text_Span{}) {
 		prev.from,prev.to = 0,0
 		if prev == style {w.spans[w.ns-1].to = uint(w.n);return}
 	}
-	if !body_room(w,&w.spans,w.ns,1,65536) {return}
+	if !body_room(w,&w.spans,w.ns,1,MAX_CHAPTER_ITEMS) {return}
 	row := style
 	row.from,row.to = uint(start),uint(w.n)
 	w.last_link = w.link
@@ -122,7 +123,7 @@ body_line :: proc(w: ^Body, f: Flow) {
 	s := w.s
 	w.link = 0
 	if w.breaks > 0 {
-		if !body_room(w,&s.bytes,w.n,w.breaks,8*1024*1024) {return}
+		if !body_room(w,&s.bytes,w.n,w.breaks,MAX_CHAPTER_BYTES) {return}
 		for _ in 0..<w.breaks {s.bytes[w.n] = '\n';w.n += 1}
 		s.last_line += u32(w.breaks)
 		w.breaks = 0
@@ -149,11 +150,15 @@ body_line :: proc(w: ^Body, f: Flow) {
 	}
 	w.link = f.link
 	if (f.heading > 0 || f.pre) && (w.nb == 0 || w.blocks[w.nb-1].line != uint(s.last_line)) {
-		if !body_room(w,&w.blocks,w.nb,1,65536) {return}
+		if !body_room(w,&w.blocks,w.nb,1,MAX_CHAPTER_ITEMS) {return}
 		w.blocks[w.nb] = {line=uint(s.last_line),heading=f.heading,pre=f.pre}
 		w.nb += 1
 	}
 }
+
+// A literal object marker in source text must not impersonate an embedded object.
+@(private) OBJECT_MARKER :: "\ufffc"
+@(private) REPLACEMENT_CHARACTER :: "\ufffd"
 
 @(private)
 body_text :: proc(w: ^Body, j: ^Job, f: Flow, text: string) {
@@ -178,18 +183,18 @@ body_text :: proc(w: ^Body, j: ^Job, f: Flow, text: string) {
 			continue
 		}
 		body_line(w,f)
+		if strings.has_prefix(text[i:],OBJECT_MARKER) {
+			body_write(w,REPLACEMENT_CHARACTER,f.style)
+			i += len(OBJECT_MARKER)
+			continue
+		}
 		start := i
 		for i < len(text) {
 			if i%4096 == 0 && cancelled(j) {w.err = .Cancelled;return}
 			if text[i] == '\n' || (!f.pre && control_space(text[i])) {break}
-			if text[i] == 0xef && i+2 < len(text) && text[i:i+3] == "\ufffc" {break}
+			if text[i] == OBJECT_MARKER[0] && strings.has_prefix(text[i:],OBJECT_MARKER) {break}
 			i += 1
 		}
-		if start == i {
-			body_write(w,"\ufffd",f.style)
-			i += 3
-		} else {
-			body_write(w,text[start:i],f.style)
-		}
+		body_write(w,text[start:i],f.style)
 	}
 }

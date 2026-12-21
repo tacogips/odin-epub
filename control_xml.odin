@@ -19,7 +19,7 @@ Control_XML :: struct {
 	data: []byte,
 	pos, depth, events, nattrs: int,
 	stack: [MAX_XML_DEPTH]string,
-	attrs: [128]Control_Attr,
+	attrs: [MAX_XML_ATTRIBUTES]Control_Attr,
 	text: string,
 	seen, doctype, pop: bool,
 }
@@ -224,8 +224,13 @@ control_next :: proc(x: ^Control_XML) -> (Control_Kind, Control_Error) {
 	}
 }
 
+// Original import fixtures also allow rootfile directly under container.
+@(private)
+rootfile_position :: proc(x: ^Control_XML) -> bool {
+	return x.depth == 2 || (x.depth == 3 && control_local(x.stack[1]) == "rootfiles")
+}
+
 // A selected rootfile is provisional until the entire container balances.
-// Also accept the direct rootfile child used by the original import fixtures.
 @(private)
 container_path :: proc(data, scratch: []byte, out: ^Reference_Buffer) -> (string, Control_Error) {
 	x: Control_XML
@@ -242,7 +247,7 @@ container_path :: proc(data, scratch: []byte, out: ^Reference_Buffer) -> (string
 		name := control_local(x.stack[x.depth-1])
 		if x.depth == 1 && name != "container" {return "", .Markup}
 		if name != "rootfile" || selected != "" {continue}
-		if x.depth != 2 && !(x.depth == 3 && control_local(x.stack[1]) == "rootfiles") {continue}
+		if !rootfile_position(&x) {continue}
 		kind := strings.trim_space(control_attr(&x, "media-type"))
 		if kind != "" && kind != "application/oebps-package+xml" {continue}
 		ref, ok := resolve_reference(out, "", control_attr(&x, "full-path"), .Rootfile)

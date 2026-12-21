@@ -20,9 +20,6 @@ Index_View :: struct {
 }
 
 @(private)
-PERSIST_LIMIT :: 8*1024*1024
-
-@(private)
 persist_toc :: proc(rows: []Toc_Row, a: runtime.Allocator) -> Cause {
 	compact: []policy.Toc_Size_Row
 	if !allocate(&compact,len(rows),a) {return {code=.Out_Of_Memory,phase=.Persist}}
@@ -42,9 +39,9 @@ restore_index :: proc(o: ^Owner, v: ^Index_View) -> Cause {
 	stale := Cause{code=.Stale_Record,phase=.Index}
 	oom := Cause{code=.Out_Of_Memory,phase=.Index}
 	n := len(o.index.rows)
-	if v.version != 1 || v.digest != o.info.digest || v.asset_mode != .Disabled ||
+	if v.version != INDEX_VERSION || v.digest != o.info.digest || v.asset_mode != .Disabled ||
 	   v.count != u32(n) || len(v.titles) != n || len(v.paths) != n ||
-	   len(v.rows) == 0 || len(v.rows) > 16384 ||
+	   len(v.rows) == 0 || len(v.rows) > MAX_TOC_ROWS ||
 	   (v.source != .Spine && v.source != .Nav && v.source != .Ncx) ||
 	   (v.source == .Spine && len(v.rows) != n) {return stale}
 	for r,i in o.index.rows {
@@ -52,11 +49,11 @@ restore_index :: proc(o: ^Owner, v: ^Index_View) -> Cause {
 	}
 	size: u64
 	for r,i in v.rows {
-		if r.index >= v.count || r.depth > 15 || r.label == "" || !index_text(r.label,MAX_TEXT_FIELD_BYTES) ||
+		if r.index >= v.count || r.depth >= TOC_LEVELS || r.label == "" || !index_text(r.label,MAX_TEXT_FIELD_BYTES) ||
 		   !index_text(r.fragment,MAX_REFERENCE_BYTES) || (!r.has_line && r.line_index != 0) ||
-		   r.line_index > 16*1024*1024 {return stale}
+		   r.line_index > MAX_LINE_INDEX {return stale}
 		if v.source == .Spine && (r.index != u32(i) || r.label != v.titles[i] || r.depth != 0 || r.fragment != "") {return stale}
-		sum,ok := policy.charge(size,u64(len(r.label)+len(r.fragment)),32*1024*1024)
+		sum,ok := policy.charge(size,u64(len(r.label)+len(r.fragment)),MAX_TOC_TEXT_BYTES)
 		if !ok {return stale}
 		size = sum
 	}

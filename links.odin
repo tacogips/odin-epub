@@ -15,7 +15,7 @@ Link :: struct {
 open_link :: proc(w: ^Body, j: ^Job, href: string) -> int {
 	if len(href) > MAX_REFERENCE_BYTES {w.err = .Limit;return 0}
 	s := w.s
-	if !body_room(w,&s.links,s.nlinks,1,65536) {return 0}
+	if !body_room(w,&s.links,s.nlinks,1,MAX_CHAPTER_ITEMS) {return 0}
 	row := &s.links[s.nlinks]
 	s.nlinks += 1
 	row.href = href

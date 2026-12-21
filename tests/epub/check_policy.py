@@ -55,6 +55,14 @@ def audit(text):
             raise ValueError(f"unapproved assumptions for {name}: {desc}")
 
 
+def pinned_tool(name):
+    """Use the checkout's mise toolchain for both the proof and the replay."""
+    path = subprocess.check_output(["mise", "which", name], cwd=ROOT, text=True).strip()
+    if not path or not Path(path).is_file():
+        raise RuntimeError(f"mise did not resolve {name} to an installed tool")
+    return path
+
+
 def check(evidence):
     evidence = evidence.resolve(strict=True)
     home = Path(subprocess.check_output([str(ROOT / ".raven/raven"), "home"], cwd=ROOT, text=True).strip()).resolve()
@@ -63,8 +71,8 @@ def check(evidence):
     work = Path(tempfile.mkdtemp(dir=evidence, prefix="policy."))
     env = dict(os.environ, LEAN_PATH=str(work), RAVEN_LEAN_SRC=str(SRC), RAVEN_LEAN_OLEAN=str(work))
 
-    lean = subprocess.check_output(["mise", "which", "lean"], cwd=ROOT, text=True).strip()
-    odin = subprocess.check_output(["mise", "which", "odin"], cwd=ROOT, text=True).strip()
+    lean = pinned_tool("lean")
+    odin = pinned_tool("odin")
 
     def invoke(log, *cmd, both=False):
         print("$", shlex.join(map(str, cmd)), file=log, flush=True)

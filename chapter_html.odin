@@ -10,12 +10,11 @@ Chapter_Cursor :: struct {
 	unwind: int,
 	// Count excess frames, without allocating a stack from untrusted depth.
 	overflow, hidden_at: int,
-	line_break, image, svg: bool,
 }
 
 @(private)
-html_lower :: proc(c: byte) -> byte {
-	if 'A' <= c && c <= 'Z' {return c+32}
+ascii_lower :: proc(c: byte) -> byte {
+	if 'A' <= c && c <= 'Z' {return c+('a'-'A')}
 	return c
 }
 
@@ -27,7 +26,7 @@ chapter_raw :: proc(x: ^Control_XML, name: string) {
 		x.pos += 1
 		if x.data[start] != '<' || x.data[start+1] != '/' {continue}
 		i := 0
-		for i < len(name) && html_lower(x.data[start+2+i]) == name[i] {i += 1}
+		for i < len(name) && ascii_lower(x.data[start+2+i]) == name[i] {i += 1}
 		if i != len(name) {continue}
 		end := start+2+i
 		for end < len(x.data) && control_space(x.data[end]) {end += 1}
@@ -82,7 +81,7 @@ chapter_start :: proc(x: ^Control_XML) -> Control_Error {
 		for x.pos < len(x.data) {
 			b := x.data[x.pos]
 			if control_space(b) || b == '=' || b == '>' || b == '<' || b == '/' {break}
-			x.data[x.pos] = html_lower(b)
+			x.data[x.pos] = ascii_lower(b)
 			x.pos += 1
 		}
 		if key == x.pos {x.pos += 1;continue}
@@ -114,9 +113,12 @@ chapter_start :: proc(x: ^Control_XML) -> Control_Error {
 	}
 }
 
+// At the depth limit, render void elements without pushing another frame.
 @(private)
-chapter_next :: proc(x: ^Control_XML, c: ^Chapter_Cursor) -> (Control_Kind, Control_Error) {
-	c.line_break,c.image,c.svg = false,false,false
+Chapter_Event :: enum {Done, Enter, Text, Exit, Image, SVG_Image, Line_Break}
+
+@(private)
+chapter_next :: proc(x: ^Control_XML, c: ^Chapter_Cursor) -> (Chapter_Event, Control_Error) {
 	for {
 		if !x.pop && x.pos == len(x.data) && x.depth == 0 {return .Done,.None}
 		if x.events >= MAX_XML_EVENTS {return .Done,.Limit}
@@ -164,7 +166,7 @@ chapter_next :: proc(x: ^Control_XML, c: ^Chapter_Cursor) -> (Control_Kind, Cont
 			x.text = string(x.data[start:x.pos])
 			return .Text,.None
 		}
-		for &ch in x.data[key:x.pos] {ch = html_lower(ch)}
+		for &ch in x.data[key:x.pos] {ch = ascii_lower(ch)}
 		name := control_local(full)
 		if closing {
 			control_skip(x)
@@ -211,15 +213,12 @@ chapter_next :: proc(x: ^Control_XML, c: ^Chapter_Cursor) -> (Control_Kind, Cont
 				}
 			}
 			x.pop = false
-			if (name == "img" || name == "image") && c.hidden_at == 0 {
-				c.image,c.svg = true,name == "image"
-				x.text = ""
-				return .Text,.None
-			}
-			if name == "br" && c.hidden_at == 0 {
-				c.line_break = true
-				x.text = ""
-				return .Text,.None
+			if c.hidden_at == 0 {
+				switch name {
+				case "img": return .Image,.None
+				case "image": return .SVG_Image,.None
+				case "br": return .Line_Break,.None
+				}
 			}
 			continue
 		}

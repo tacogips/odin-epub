@@ -16,9 +16,7 @@ suffix_is :: proc(name,ext: string) -> bool {
 	start := len(name)-len(ext)
 	if name[start] != '.' {return false}
 	for i in 1..<len(ext) {
-		ch := name[start+i]
-		if ch >= 'A' && ch <= 'Z' {ch += 'a' - 'A'}
-		if ch != ext[i] {return false}
+		if ascii_lower(name[start+i]) != ext[i] {return false}
 	}
 	return true
 }
@@ -56,8 +54,8 @@ visit_rasters :: proc(l: ^Lease,user: rawptr,visit: Raster_Visitor,cached: Raste
 	o := owner(l.book)
 	base := o.index.rows[v.index].member.key
 	// Bound both compressed work and output, including failed loads.
-	left := u64(64<<20)
-	input := u64(64<<20)
+	left := u64(MAX_RASTER_OUTPUT_BYTES)
+	input := u64(MAX_RASTER_INPUT_BYTES)
 	members: [MAX_CHAPTER_IMAGES]^Zip_Member
 	accepted: [MAX_CHAPTER_IMAGES]bool
 	if len(v.images) > len(members) {return}

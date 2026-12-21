@@ -140,7 +140,7 @@ import_all :: proc(b: ^Book, out: ^Summary, visit: Visitor = nil, user: rawptr =
 	v.info.language = summary_string(d,o.info.language)
 	v.metadata_json = summary_metadata(d)
 	idx := &v.index
-	idx.version,idx.count,idx.digest,idx.source = 1,u32(n),o.info.digest,o.table.source
+	idx.version,idx.count,idx.digest,idx.source = INDEX_VERSION,u32(n),o.info.digest,o.table.source
 	if !summary_alloc(d,&idx.paths,n) || !summary_alloc(d,&idx.titles,n) ||
 	   !summary_alloc(d,&v.pages,n) || !summary_alloc(d,&idx.rows,len(o.table.rows)) {
 		return {code=d.err,phase=.Persist}

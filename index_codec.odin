@@ -6,6 +6,13 @@ import "policy"
 // archive digest, and length-prefixed UTF-8. No native pointers or page text.
 // 8192 path/title pairs + 32 MiB TOC strings and fixed rows fit this cap.
 MAX_INDEX_BYTES :: 96*1024*1024
+@(private) INDEX_MAGIC :: "BKEP"
+@(private) INDEX_VERSION :: 1
+@(private) DIGEST_BYTES :: 32
+@(private) HEADER_BYTES :: len(INDEX_MAGIC) + 5*size_of(u32) + DIGEST_BYTES
+// Even empty strings have length prefixes. Reject impossible counts before allocation.
+@(private) MIN_SPINE_BYTES :: 2*size_of(u32)
+@(private) MIN_TOC_ROW_BYTES :: 4*size_of(u32) + 2*size_of(u32)
 
 @(private)
 Index_Writer :: struct {
@@ -38,7 +45,7 @@ emit_field :: proc(w: ^Index_Writer, s: string, ceiling: int) {
 
 @(private)
 emit_index :: proc(w: ^Index_Writer, v: Index_View) {
-	emit_bytes(w,"BKEP")
+	emit_bytes(w,INDEX_MAGIC)
 	emit_number(w,v.version)
 	emit_number(w,u32(v.source))
 	emit_number(w,u32(v.asset_mode))
@@ -63,8 +70,8 @@ emit_index :: proc(w: ^Index_Writer, v: Index_View) {
 // Caller owns the result with a. The source summary is borrowed read-only.
 encode_index :: proc(summary: ^Summary, a := context.allocator) -> ([]byte,Cause) {
 	v := summary_index_view(summary)
-	if v.count == 0 || v.count > 8192 || len(v.paths) != int(v.count) || len(v.titles) != int(v.count) ||
-	   len(v.rows) == 0 || len(v.rows) > 16384 {return nil,{code=.Invalid,phase=.API}}
+	if v.count == 0 || v.count > MAX_SPINE_ROWS || len(v.paths) != int(v.count) || len(v.titles) != int(v.count) ||
+	   len(v.rows) == 0 || len(v.rows) > MAX_TOC_ROWS {return nil,{code=.Invalid,phase=.API}}
 	size: Index_Writer
 	emit_index(&size,v)
 	if size.failed {return nil,{code=.Limit,phase=.Persist}}
@@ -108,18 +115,18 @@ open_indexed :: proc(dst: ^Book, data: []byte, filename: string, record: []byte,
 	if why := valid_input(dst,filename); why.code != .None {return why}
 	stale := Cause{code=.Stale_Record,phase=.Index}
 	oom := Cause{code=.Out_Of_Memory,phase=.Index}
-	if len(record) < 56 || len(record) > MAX_INDEX_BYTES {return stale}
+	if len(record) < HEADER_BYTES || len(record) > MAX_INDEX_BYTES {return stale}
 	r := Index_Reader{buf=record}
-	if read_field(&r,4,4) != "BKEP" || read_number(&r) != 1 {return stale}
+	if read_field(&r,len(INDEX_MAGIC),len(INDEX_MAGIC)) != INDEX_MAGIC || read_number(&r) != INDEX_VERSION {return stale}
 	source := read_number(&r)
 	mode := read_number(&r)
 	n := read_number(&r)
 	rows := read_number(&r)
 	digest := expected
-	if source > u32(Navigation_Kind.Ncx) || mode != 0 || n == 0 || n > 8192 || rows == 0 || rows > 16384 ||
-	   read_field(&r,32,32) != string(digest[:]) {return stale}
-	if u64(n)*8+u64(rows)*24 > u64(len(record)-r.at) {return stale}
-	v := Index_View{version=1,count=n,digest=expected,source=Navigation_Kind(source)}
+	if source > u32(Navigation_Kind.Ncx) || mode != 0 || n == 0 || n > MAX_SPINE_ROWS || rows == 0 || rows > MAX_TOC_ROWS ||
+	   read_field(&r,DIGEST_BYTES,DIGEST_BYTES) != string(digest[:]) {return stale}
+	if u64(n)*MIN_SPINE_BYTES + u64(rows)*MIN_TOC_ROW_BYTES > u64(len(record)-r.at) {return stale}
+	v := Index_View{version=INDEX_VERSION,count=n,digest=expected,source=Navigation_Kind(source)}
 	if !allocate(&v.paths,int(n),a) {return oom}
 	defer delete(v.paths,a)
 	if !allocate(&v.titles,int(n),a) {return oom}
@@ -135,7 +142,7 @@ open_indexed :: proc(dst: ^Book, data: []byte, filename: string, record: []byte,
 		row.index = read_number(&r)
 		depth := read_number(&r)
 		present := read_number(&r)
-		if depth > 15 || present > 1 {return stale}
+		if depth >= TOC_LEVELS || present > 1 {return stale}
 		row.depth,row.has_line = u8(depth),present == 1
 		row.line_index = read_number(&r)
 		row.label = read_field(&r,read_number(&r),MAX_TEXT_FIELD_BYTES)

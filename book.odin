@@ -7,18 +7,6 @@ import "core:strings"
 import "core:unicode/utf8"
 import "policy"
 
-// Keep admission checks and the storage they protect in sync.
-@(private) MAX_ARCHIVE_BYTES :: 256 << 20
-@(private) MAX_COMPRESSED_BYTES :: 20 << 20
-@(private) MAX_ENTRY_BYTES :: 16 << 20
-@(private) MAX_FILENAME_BYTES :: 4096
-@(private) MAX_REFERENCE_BYTES :: policy.MAX_FRAGMENT_BYTES
-@(private) MAX_TEXT_FIELD_BYTES :: 4096
-@(private) MAX_XML_EVENTS :: 2_000_000
-@(private) MAX_XML_DEPTH :: 96
-@(private) MAX_CHAPTER_IMAGES :: 512
-@(private) WINDOW_SIZE :: 3 // previous, current and next chapter
-
 Error :: enum u8 {
 	None, Invalid, Closed, Busy, Exhausted, IO, Stale_Record, Unsupported,
 	Unsafe_Path, Corrupt, Markup, Invalid_Spine, Limit, Out_Of_Memory, Cancelled, Rich_Data,
@@ -149,23 +137,41 @@ control_cause :: proc(err: Control_Error, phase: Error_Phase) -> Cause {
 
 @(private)
 init_index :: proc(o: ^Owner, imported: ^Index_View) -> Cause {
+	if why := load_directory(o); why.code != .None {return why}
+	if why := load_package(o); why.code != .None {return why}
+	if !allocate(&o.positions,len(o.index.rows),o.allocator) {return {code=.Out_Of_Memory,phase=.Index}}
+	positions, ordered := position_index(o.index.rows,o.positions)
+	if !ordered {return {code=.Invalid_Spine,phase=.Index}}
+	if imported != nil {return restore_index(o,imported)}
+	return load_navigation(o,positions)
+}
+
+@(private)
+load_directory :: proc(o: ^Owner) -> Cause {
 	a := o.allocator
 	end, ok := zip_end(o.raw)
 	if !ok {return {code=.Corrupt,phase=.Directory}}
-	if end.count > 16384 || end.directory_size > MAX_ENTRY_BYTES {return {code=.Limit,phase=.Directory}}
+	if end.count > MAX_ZIP_MEMBERS || end.directory_size > MAX_ENTRY_BYTES {return {code=.Limit,phase=.Directory}}
 	n := int(end.count)
 	if !allocate(&o.members,n,a) {return {code=.Out_Of_Memory,phase=.Directory}}
 	extents: []u64
 	if !allocate(&extents,n,a) {return {code=.Out_Of_Memory,phase=.Directory}}
 	defer delete(extents,a)
-	members, valid := zip_directory(o.raw,o.members,extents)
+	_, valid := zip_directory(o.raw,o.members,extents)
 	if !valid {return {code=.Corrupt,phase=.Directory}}
+	return {}
+}
+
+@(private)
+load_package :: proc(o: ^Owner) -> Cause {
+	a := o.allocator
+	members := o.members
 	container, present := zip_lookup(members,"META-INF/container.xml")
 	if !present {return {code=.Corrupt,phase=.Container}}
 	// Both control entries are bounded. Retain only actual OPF bytes.
 	if mime, found := zip_lookup(members,"mimetype"); found {
 		if mime.entry.inflated != len("application/epub+zip") {return {code=.Corrupt,phase=.Mimetype}}
-		data, err := zip_load(mime,20,a)
+		data, err := zip_load(mime,len("application/epub+zip"),a)
 		if err != .None {return control_cause(err,.Mimetype)}
 		defer zip_release(&data)
 		if string(data.bytes) != "application/epub+zip" {return {code=.Corrupt,phase=.Mimetype}}
@@ -190,20 +196,21 @@ init_index :: proc(o: ^Owner, imported: ^Index_View) -> Cause {
 		if err != .None {return control_cause(err,.Package)}
 		defer zip_release(&data)
 		size := len(data.bytes)
-		if !allocate(&o.xml,size,a) || !allocate(&o.items,min(16384,size/5),a) ||
-		   !allocate(&o.rows,min(8192,size/8),a) {return {code=.Out_Of_Memory,phase=.Package}}
-		name := o.info.filename
-		stem := name[strings.last_index_byte(name,'/')+1:len(name)-5]
+		if !allocate(&o.xml,size,a) || !allocate(&o.items,min(MAX_MANIFEST_ITEMS,size/len("<item")),a) ||
+		   !allocate(&o.rows,min(MAX_SPINE_ROWS,size/len("<itemref")),a) {return {code=.Out_Of_Memory,phase=.Package}}
+		stem := filename_stem(o.info.filename)
 		p, why := package_index(data.bytes,o.xml,path,stem,members,o.items,o.rows,&o.metadata)
 		if why != .None {return control_cause(why,.Package)}
 		o.index = p
 		o.info.title, o.info.creator, o.info.language = p.title, p.creator, p.language
 	}
+	return {}
+}
+
+@(private)
+load_navigation :: proc(o: ^Owner, positions: []Spine_Position) -> Cause {
+	a := o.allocator
 	p := &o.index
-	if !allocate(&o.positions,len(p.rows),a) {return {code=.Out_Of_Memory,phase=.Index}}
-	positions, ordered := position_index(p.rows,o.positions)
-	if !ordered {return {code=.Invalid_Spine,phase=.Index}}
-	if imported != nil {return restore_index(o,imported)}
 	limit := 0
 	for entry in ([2]^Zip_Member{p.nav,p.ncx}) {
 		if entry != nil && entry.entry.inflated <= MAX_ENTRY_BYTES {
@@ -213,7 +220,7 @@ init_index :: proc(o: ^Owner, imported: ^Index_View) -> Cause {
 	tmp: []byte
 	if !allocate(&tmp,limit,a) {return {code=.Out_Of_Memory,phase=.Index}}
 	defer delete(tmp,a)
-	if !allocate(&o.toc,max(len(p.rows),min(16384,limit/4)),a) ||
+	if !allocate(&o.toc,max(len(p.rows),min(MAX_TOC_ROWS,limit/4)),a) ||
 	   !allocate(&o.labels,max(16*len(p.rows),limit),a) {return {code=.Out_Of_Memory,phase=.Index}}
 	table, err := read_navigation(p, positions, tmp, {o.toc,o.labels}, a, &o.counters)
 	if err != .None {return control_cause(err,.Index)}

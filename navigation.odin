@@ -14,7 +14,7 @@ Spine_Position :: struct {
 // the earliest occurrence, regardless of the current reading position.
 @(private)
 position_index :: proc(rows: []Package_Row, storage: []Spine_Position) -> ([]Spine_Position, bool) {
-	if len(rows) > 8192 || len(rows) > len(storage) {return nil, false}
+	if len(rows) > MAX_SPINE_ROWS || len(rows) > len(storage) {return nil, false}
 	positions := storage[:len(rows)]
 	for row, i in rows {
 		positions[i] = {row.member.key, u32(i)}
@@ -78,10 +78,10 @@ navigation_emit :: proc(table: ^Navigation_Table, storage: Navigation_Buffer, fr
 	index, found := first_occurrence(positions, ref.name)
 	if !found {return .None}
 	n := len(table.rows)
-	if n >= min(len(storage.rows),16384) {return .Limit}
+	if n >= min(len(storage.rows),MAX_TOC_ROWS) {return .Limit}
 	mid := table.used + len(label)
 	end := mid + len(ref.fragment)
-	if end > min(len(storage.text),32*1024*1024) {return .Limit}
+	if end > min(len(storage.text),MAX_TOC_TEXT_BYTES) {return .Limit}
 	copy(storage.text[table.used:mid], label)
 	copy(storage.text[mid:end], ref.fragment)
 	storage.rows[n] = {
@@ -92,6 +92,23 @@ navigation_emit :: proc(table: ^Navigation_Table, storage: Navigation_Buffer, fr
 	return .None
 }
 
+@(private)
+nav_target :: proc(x: ^Control_XML, f: ^Navigation_Frame, name: string) {
+	if name != "a" || f.href != "" {return}
+	f.href = control_attr(x,"href")
+	if f.href != "" {f.capture = x.depth}
+}
+
+@(private)
+ncx_target :: proc(x: ^Control_XML, f: ^Navigation_Frame, name, parent: string) {
+	if name == "text" && parent == "navLabel" && x.depth == f.level+2 && f.label.n == 0 {
+		f.capture = x.depth
+	}
+	if name == "content" && x.depth == f.level+1 && f.href == "" {
+		f.href = control_attr(x,"src")
+	}
+}
+
 // Frames close in postorder. Sort accepted rows by their opening event to
 // preserve preorder even when an invalid parent has a valid child.
 @(private)
@@ -100,7 +117,7 @@ navigation_parse :: proc(kind: Navigation_Kind, path: string, data, scratch: []b
 	x: Control_XML
 	if err := control_init(&x, data, scratch); err != .None {return {}, err}
 	table := Navigation_Table{source = kind}
-	frames: [16]Navigation_Frame
+	frames: [TOC_LEVELS]Navigation_Frame
 	scope, nesting := 0, 0
 	point := "li" if kind == .Nav else "navPoint"
 	for {
@@ -133,14 +150,10 @@ navigation_parse :: proc(kind: Navigation_Kind, path: string, data, scratch: []b
 			}
 			if nesting == 0 || nesting > len(frames) {continue}
 			f := &frames[nesting-1]
-			if kind == .Nav && name == "a" && f.href == "" {
-				f.href = control_attr(&x, "href")
-				if f.href != "" {f.capture = x.depth}
+			if kind == .Nav {
+				nav_target(&x,f,name)
 			} else if kind == .Ncx {
-				if name == "text" && parent == "navLabel" && x.depth == f.level+2 && f.label.n == 0 {
-					f.capture = x.depth
-				}
-				if name == "content" && x.depth == f.level+1 && f.href == "" {f.href = control_attr(&x, "src")}
+				ncx_target(&x,f,name,parent)
 			}
 		} else if event == .Text && nesting > 0 && nesting <= len(frames) {
 			f := &frames[nesting-1]

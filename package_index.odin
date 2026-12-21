@@ -129,7 +129,7 @@ package_index :: proc(data, scratch: []byte, opf, fallback: string, members: []Z
 				}
 				if field != nil {field.n = 0}
 			} else if parent == "manifest" && name == "item" {
-				if ni >= min(len(items), 16384) {return {}, .Limit}
+				if ni >= min(len(items), MAX_MANIFEST_ITEMS) {return {}, .Limit}
 				item, fail := package_item(&x, opf, members)
 				if fail != .None {return {}, fail}
 				items[ni] = item
@@ -141,7 +141,7 @@ package_index :: proc(data, scratch: []byte, opf, fallback: string, members: []Z
 					p.ncx, ncx_seen = item.member, true
 				}
 			} else if parent == "spine" && name == "itemref" {
-				if nr >= min(len(rows), 8192) {return {}, .Limit}
+				if nr >= min(len(rows), MAX_SPINE_ROWS) {return {}, .Limit}
 				id := strings.trim_space(control_attr(&x, "idref"))
 				if len(id) > MAX_REFERENCE_BYTES {return {}, .Limit}
 				rows[nr] = {idref = id, linear = control_attr(&x, "linear") != "no"}
@@ -165,7 +165,7 @@ package_index :: proc(data, scratch: []byte, opf, fallback: string, members: []Z
 		}
 		path := item.member.key
 		if path == opf || path == "mimetype" || path == "META-INF/container.xml" {return {}, .Invalid_Spine}
-		amount, ok := policy.charge(p.reserved, u64(item.member.entry.inflated), 128*1024*1024)
+		amount, ok := policy.charge(p.reserved, u64(item.member.entry.inflated), MAX_SPINE_BYTES)
 		if !ok {return {}, .Limit}
 		p.reserved, row.member = amount, item.member
 	}
