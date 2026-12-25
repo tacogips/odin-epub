@@ -4,7 +4,7 @@ The Quint model in cover.qnt is checked, its directed runs and 100 random runs f
 each of seeds 12345 and 67890 are written as ITF, and every state is replayed by
 the importing runner in tests/epub/cover through the policy package. The runner
 compares each observable at init and after every step. A pristine pass is
-required in debug and speed builds. Then four disposable copies of the policy
+required in debug builds and, in the release check, speed builds. Then four disposable copies of the policy
 source each get one reversed or removed guard, must fail with the intended
 assertion, and the restored copy must replay cleanly again.
 
@@ -17,6 +17,9 @@ import re
 import shutil
 import subprocess
 import sys
+
+sys.path.append(str(Path(__file__).resolve().parents[2] / "scripts"))
+import check_modes
 
 MODEL = "cover.qnt"
 RUNNER = "tests/epub/cover"
@@ -208,7 +211,7 @@ def main(work):
     steps = (work / "steps").resolve()
     total = write_steps(steps, traces)
     marker = f"Compared {total} states from {len(traces)} traces"
-    for mode in ("debug", "speed"):
+    for mode in check_modes.select("debug", "speed"):
         done = replay(work, steps, "production", mode)
         if done.returncode or done.stdout.splitlines() != [marker]:
             raise ValueError(f"{mode} replay failed:\n{done.stdout[-1800:]}")

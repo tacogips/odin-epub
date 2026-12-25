@@ -7,7 +7,7 @@ from the reader. The offer order of each book is written out by hand from the
 documented tiers: legacy metadata target, cover-image property, other images.
 
 Used by check_core.py against the plain consumer built from this checkout and from
-a vendor-free copy, in checked and speed builds.
+a vendor-free copy, in checked builds and, in the release check, speed builds.
 """
 import re
 import zipfile

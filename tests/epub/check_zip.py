@@ -8,6 +8,9 @@ import subprocess
 import sys
 import zipfile
 
+sys.path.append(str(Path(__file__).resolve().parents[2] / "scripts"))
+import check_modes
+
 
 class Streaming(io.BytesIO):
     def seek(self, *args):
@@ -104,7 +107,7 @@ def main():
         variants["crc"] = damaged
         for case, image in variants.items():
             (work / f"{name}-{case}").write_bytes(image)
-    for mode in ("none", "speed"):
+    for mode in check_modes.modes():
         cmd = ["odin", "test", ".", "-vet", "-o:" + mode, "-define:ODIN_TEST_TRACK_MEMORY=true",
                "-define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true", "-define:EPUB_ZIP_TEST_DIR=" + str(work),
                "-out:" + str(work / mode)]

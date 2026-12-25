@@ -8,6 +8,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.append(str(Path(__file__).resolve().parents[2] / "scripts"))
+import check_modes
+
 ROOT = Path(__file__).resolve().parents[2]
 SRC = Path("tests/epub/proofs")
 PROOF = SRC / "EpubPolicy.lean"
@@ -129,13 +132,13 @@ def check(evidence):
         print("audited", len(THEOREMS), "EPUB policy theorems", file=log)
     with (evidence / "vectors.log").open("x") as log:
         compare("Lean", invoke(log, lean, "--run", SRC / "Vectors.lean"))
-        for mode in ("none", "speed"):
+        for mode in check_modes.modes():
             exe = work / ("policy-" + mode)
             invoke(log, odin, "build", "tests/epub/vectors", "-vet", "-o:" + mode, f"-out:{exe}")
             compare(mode, invoke(log, exe))
             print(mode, CASES, "EPUB policy cases matched Lean and Python", file=log)
     with (evidence / "odin-tests.log").open("x") as log:
-        for mode in ("none", "speed"):
+        for mode in check_modes.modes():
             for package in ("policy", "tests/epub/policy"):
                 out = invoke(log, odin, "test", package, "-vet", "-o:" + mode,
                              "-define:ODIN_TEST_TRACK_MEMORY=true", "-define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true",
@@ -145,7 +148,7 @@ def check(evidence):
                 print(package, mode, "unit tests passed", file=log)
     if any(p.read_bytes() != data for p, data in before.items()):
         raise ValueError("EPUB policy changed during verification")
-    print(f"EPUB policy: {len(THEOREMS)} audited theorems, {CASES} cases matched in both builds", flush=True)
+    print(f"EPUB policy: {len(THEOREMS)} audited theorems, {CASES} cases matched in {check_modes.describe()}", flush=True)
 
 
 if __name__ == "__main__":

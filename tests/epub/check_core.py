@@ -7,7 +7,7 @@ written out here from the book text, never read back from the core.
 
 The same public caller is built twice: against this checkout's root package
 and against a scratch copy that holds only the production root and policy
-sources, with no vendor directory. Both run in checked and speed builds. A
+sources, with no vendor directory. Both run in checked builds and, in the release check, speed builds. A
 separate minimal Noko-style caller converts each book to ordered text in memory.
 
 The import and closure audits with their seeded negative control live here as
@@ -23,6 +23,9 @@ import struct
 import subprocess
 import sys
 import zipfile
+
+sys.path.append(str(Path(__file__).resolve().parents[2] / "scripts"))
+import check_modes
 
 ROOT = Path(__file__).resolve().parents[2]
 DEPS = ROOT / ".agents/skills/odin-package-design/scripts/deps.py"
@@ -477,7 +480,7 @@ def main(work):
     import cover_books
     work.mkdir(parents=True, exist_ok=True)
     clean = stage(work / "copy", False)
-    for mode in ("checked", "speed"):
+    for mode in check_modes.select("checked", "speed"):
         built = {"checkout": build(CONSUMER, mode, work, "checkout"),
                  "vendor-free": build(clean / "consumer", mode, work, "isolated")}
         for target, exe in built.items():

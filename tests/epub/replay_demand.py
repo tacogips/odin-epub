@@ -6,6 +6,9 @@ import sys
 import zipfile
 import check_demand as model
 
+sys.path.append(str(Path(__file__).resolve().parents[2] / "scripts"))
+import check_modes
+
 
 def fixture(path, titles=False, recovery=False, blocks=False, links=False, images=False):
     with zipfile.ZipFile(path, "x", compression=zipfile.ZIP_DEFLATED) as z:
@@ -112,7 +115,7 @@ def replay(itf, work):
             for n, step in enumerate([start, *trace]):
                 print(format_step(name, n, step), file=out)
                 total += 1
-    for mode, flag in (("debug", "-debug"), ("speed", "-o:speed")):
+    for mode, flag in check_modes.select(("debug", "-debug"), ("speed", "-o:speed")):
         cmd = ["odin", "test", "tests/epub/reader", flag, "-vet", "-warnings-as-errors", "-define:EPUB_SERIAL_LIMIT=5",
                "-define:ODIN_TEST_THREADS=1", "-define:ODIN_TEST_TRACK_MEMORY=true",
                "-define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true", f"-define:EPUB_REPLAY_DIR={work.resolve()}",

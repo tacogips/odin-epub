@@ -15,6 +15,9 @@ import sys
 
 import check_core as core
 
+sys.path.append(str(Path(__file__).resolve().parents[2] / "scripts"))
+import check_modes
+
 DARWIN = core.ROOT / ".agents/skills/odin-package-design/scripts/darwin_imports.py"
 SYSTEM = ("/usr/lib/", "/System/Library/Frameworks/Foundation.framework/")
 
@@ -31,7 +34,7 @@ def native_links(work):
     """Only the system C library and runtime may be linked, and only on tested macOS."""
     if platform.system() != "Darwin":
         raise ValueError("native link inspection is tested on macOS only")
-    exe = core.build(core.CONSUMER, "speed", work, "native")
+    exe = core.build(core.CONSUMER, check_modes.select("checked", "speed")[-1], work, "native")
     links = subprocess.check_output(["otool", "-L", exe], text=True)
     (work / "native.log").write_text(links)
     libraries = [line.strip().split(" (compatibility")[0] for line in links.splitlines()[1:]]
