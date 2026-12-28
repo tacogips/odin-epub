@@ -121,6 +121,7 @@ Job :: struct {
 	mapping: ^Row_Map,
 	err: Cause,
 	read, converted: bool,
+	lenient: bool,
 }
 
 @(private)
@@ -151,8 +152,9 @@ begin :: proc(b: ^Book, job: ^Job) -> (Status,Cause) {
 	payload.a, payload.id, payload.index = o.allocator,attempt,s.index
 	t := policy.Ticket{o.info.serial,c.generation,attempt,s.index}
 	intrinsics.atomic_store_explicit(&c.stop,0,.Release)
+	// lifetime: the caller owns job, the book owns stop, positions and mapping, and job holds payload until consumed.
 	job^ = {address=job,ticket=t,phase=.Issued,member=o.index.rows[s.index].member,stop=&c.stop,result=payload,
-	        positions=&o.positions,mapping=&o.mapping,has_title=len(o.titles[s.index].final) != 0}
+	        positions=&o.positions,mapping=&o.mapping,has_title=len(o.titles[s.index].final) != 0,lenient=o.lenient}
 	c.held,c.active,c.physical,c.attempt = t,t,job,attempt
 	s.state = .Running
 	return .Issued,{}

@@ -27,6 +27,7 @@ Options :: struct {
 	index: ^Index_View,
 	has_expected_hash: bool,
 	expected_hash: [32]byte,
+	lenient: bool,
 }
 Info :: struct {
 	serial: u64,
@@ -66,6 +67,7 @@ Owner :: struct {
 	lines: []Line_Cell,
 	control: Controller,
 	imported, importing: bool,
+	lenient: bool,
 	// Owner-thread visit guards. A cover visit excludes mutation and other
 	// visits. Raster visits only exclude a nested cover visit.
 	covering: bool,
@@ -272,6 +274,7 @@ publish_book :: proc(dst: ^Book, o: ^Owner, options: Options) -> Cause {
 	sha2.update(&hash,o.raw)
 	sha2.final(&hash,o.info.digest[:])
 	if options.has_expected_hash && options.expected_hash != o.info.digest {return {code=.Stale_Record,phase=.Identity}}
+	o.lenient = options.lenient
 	if why := init_index(o,options.index); why.code != .None {return why}
 	o.info.serial = book_id()
 	if o.info.serial == 0 {return {code=.Exhausted,phase=.Identity}}

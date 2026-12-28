@@ -87,6 +87,11 @@ run = [
   ".raven/raven builds run -- python -B tests/epub/check_policy.py",
 ]
 
+[tasks."verify:epub-lenient"]
+description = "Compare lenient chapter reading with Python and hand-written expectations and mutate its guards"
+depends = ["build:raven"]
+run = ".raven/raven builds run -- python -B tests/epub/check_lenient.py"
+
 [tasks.test]
 description = "Run every verification gate"
-depends = ["verify:packages", "verify:epub-core", "verify:epub-zip", "verify:epub-demand", "verify:epub-cover", "verify:epub-policy"]
+depends = ["verify:packages", "verify:epub-core", "verify:epub-zip", "verify:epub-demand", "verify:epub-cover", "verify:epub-policy", "verify:epub-lenient"]

@@ -104,6 +104,20 @@ not a complete HTML parser. Lists use hanging indents and checked
 decimal counters. Quotes, horizontal rules and preformatted lines carry
 semantic roles and blocks.
 
+### Lenient chapters
+
+Set `Options.lenient` on `open_bytes` or `open_file` to accept zero-padded
+numeric references of any length and references with a leading plus sign.
+Invalid UTF-8 subparts become U+FFFD. Chapters that exceed 16 MiB after repair
+fail with `Limit` at `Decode`. A complete first top-level DOCTYPE is skipped.
+Custom entity references stay literal, and external entities are never loaded.
+Container, package and navigation parsing use the strict rules in either mode.
+
+Pass the same `lenient` setting to `open_indexed` that you used when creating
+the record with `import_all`. The index format carries no mode flag. Reimport
+before switching modes because titles, text offsets and line numbers can differ.
+The default is strict.
+
 ### Inline images
 
 For each visible image the converter emits an italic placeholder using alt
@@ -207,7 +221,7 @@ Raven placement before it builds `.raven/raven`. Every gate uses
 checkout's Raven home: removed on success, kept and reported on failure.
 
 ```sh
-mise run --jobs 1 test          # all six gates, in order
+mise run --jobs 1 test          # all seven gates, in order
 mise run verify:packages        # one gate at a time
 ```
 
@@ -219,6 +233,7 @@ mise run verify:packages        # one gate at a time
 | `verify:epub-demand` | Quint safety and eight directed scenarios plus 100 traces of 40 steps for seeds 12345 and 67890, all 208 replayed through the public Odin API; image, link, HTML recovery, rollback and codec checks; three stale-publication mutants must each fail with one specific assertion after a pristine pass |
 | `verify:epub-cover` | Quint cover model with ten directed runs and 100 traces of 30 steps for seeds 12345 and 67890, replayed state by state through the production policy decisions in debug builds, plus speed builds in the release check, then four disposable policy copies that each reverse priority, bypass deduplication, admit an overrun or ignore cancellation must fail with the intended mismatch before a clean restored replay |
 | `verify:epub-policy` | 36 Lean theorems with allowed axioms only, including cover selection (every eligible member exactly once at its minimum rank, in rank order), checker negatives, and 2526 evaluations compared across Lean, independent Python and production Odin in both builds |
+| `verify:epub-lenient` | Python UTF-8 replacement vectors, real EPUB fixtures in both decode modes, allocation failure cleanup, full import and indexed reopening, and four mutations checked against their intended failures |
 
 `verify:epub-core` also drives the public cover visit on real archives with stored
 and deflated images, Unicode and escaped paths, duplicates, missing, unsafe,

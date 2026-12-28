@@ -111,7 +111,7 @@ read_number :: proc(r: ^Index_Reader) -> u32 {
 // Keep the decoded strings borrowed only through open_bytes, which validates
 // the actual archive, ordered paths, title/TOC bounds and persistence sizes.
 open_indexed :: proc(dst: ^Book, data: []byte, filename: string, record: []byte,
-                     expected: [32]byte, a := context.allocator) -> Cause {
+                     expected: [32]byte, a := context.allocator, lenient := false) -> Cause {
 	if why := valid_input(dst,filename); why.code != .None {return why}
 	stale := Cause{code=.Stale_Record,phase=.Index}
 	oom := Cause{code=.Out_Of_Memory,phase=.Index}
@@ -150,5 +150,6 @@ open_indexed :: proc(dst: ^Book, data: []byte, filename: string, record: []byte,
 		if r.failed {return stale}
 	}
 	if r.at != len(record) {return stale}
-	return open_bytes(dst,data,filename,{index=&v,has_expected_hash=true,expected_hash=expected},a)
+	// lifetime: open_indexed owns v and open_bytes only borrows it during this call.
+	return open_bytes(dst,data,filename,{index=&v,has_expected_hash=true,expected_hash=expected,lenient=lenient},a)
 }

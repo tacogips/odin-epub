@@ -22,6 +22,7 @@ Control_XML :: struct {
 	attrs: [MAX_XML_ATTRIBUTES]Control_Attr,
 	text: string,
 	seen, doctype, pop: bool,
+	lenient: bool,
 }
 
 @(private)
@@ -33,6 +34,8 @@ control_init :: proc(x: ^Control_XML, raw: []byte, scratch: []byte) -> Control_E
 	for c in src {
 		if !xml_character(c) {return .Markup}
 	}
+	// lifetime: src borrows raw. The chapter's markup may own both raw
+	// and scratch; the write index never passes the current read index.
 	n := 0
 	for i := 0; i < len(src); i += 1 {
 		c := src[i]
