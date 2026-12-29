@@ -8,6 +8,16 @@ for each of seeds 12345 and 67890 with Quint. The task runs inside a private
 a check fails, Raven keeps that directory and prints its path on stderr for
 inspection.
 
+The Veil check of `safe` on Raven 4f96658 reached the 900-second rollout
+budget while exploring the finite state graph and returned no verdict after
+the checker was stopped. This gate retains the directed scenarios, both
+Rust simulation seeds and Odin replay. To repeat the exhaustive check from
+the checkout root after building Raven:
+
+```sh
+mise exec -- .raven/raven quint verify demand.qnt --invariant safe
+```
+
 The model uses a single book with five occurrences and a serial ceiling
 of five. A page has one unit of distinct asset cost. Slots record zero for
 absent, −1 for wanted, −2 for running, −3 for failed and the positive

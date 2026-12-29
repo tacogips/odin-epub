@@ -200,11 +200,13 @@ are refused. A damaged unused chapter still indexes and fails only when read.
 ## Verification
 
 Gates run with the pinned toolchain from `mise.toml` and the single pinned
-verification submodule `vendor/raven` (c696bee). Initialize it once with
+verification submodule `vendor/raven` (4f96658). Initialize it once with
 `git submodule update --init vendor/raven`; `build:raven` checks the configured
 Raven placement before it builds `.raven/raven`. Every gate uses
 `.raven/raven builds run`, so scratch lives in a private directory under the
 checkout's Raven home: removed on success, kept and reported on failure.
+The cover gate uses the shared Veil installation. Check readiness with
+`mise exec -- .raven/raven veil install --check` after building Raven.
 
 ```sh
 mise run --jobs 1 test          # all six gates, in order
@@ -216,8 +218,8 @@ mise run verify:packages        # one gate at a time
 | `verify:packages` | `deps.py` on root, `policy` and two consumers lists exactly the expected local directories; production files import only Odin packages and `policy`, declare no `foreign` code and keep Apple imports in `file_darwin.odin`; a compiling staged transitive forbidden import is rejected by name between clean passes; native links are system libraries only |
 | `verify:epub-core` | the public caller builds against this checkout and a vendor-free copy of the production sources (debug; the release check adds `-o:speed`); stored/deflated NAV/NCX books give exact T1,T2,T1 Japanese pages, ranges, blocks, image fallback, link targets and TOC lines; lazy, full import and indexed output agree; six malformed inputs, allocation sweep, handle refusals, oversize ID and deep nesting; the Noko caller above |
 | `verify:epub-zip` | seekable, signed and unsigned descriptor archives, hostile headers, CRC, deflate and trailing data, OPF allocation failure, navigation fallback, in unoptimized builds, plus speed builds in the release check, with memory tracking |
-| `verify:epub-demand` | Quint safety and eight directed scenarios plus 100 traces of 40 steps for seeds 12345 and 67890, all 208 replayed through the public Odin API; image, link, HTML recovery, rollback and codec checks; three stale-publication mutants must each fail with one specific assertion after a pristine pass |
-| `verify:epub-cover` | Quint cover model with ten directed runs and 100 traces of 30 steps for seeds 12345 and 67890, replayed state by state through the production policy decisions in debug builds, plus speed builds in the release check, then four disposable policy copies that each reverse priority, bypass deduplication, admit an overrun or ignore cancellation must fail with the intended mismatch before a clean restored replay |
+| `verify:epub-demand` | Quint safety with eight directed scenarios and 100 Rust simulator traces of 40 steps per seed (12345 and 67890), all 208 replayed through the public Odin API; image, link, HTML recovery, rollback and codec checks; three stale-publication mutants must each fail with one specific assertion after a pristine pass |
+| `verify:epub-cover` | Veil checks `safe` in every reachable cover state. Ten directed runs and 100 Rust simulator traces of 30 steps per seed (12345 and 67890) are replayed through the production policy in debug builds, plus speed builds in the release check. Four disposable policy copies that reverse priority, bypass deduplication, admit an overrun or ignore cancellation must each fail with the intended mismatch before a clean restored replay. |
 | `verify:epub-policy` | 36 Lean theorems with allowed axioms only, including cover selection (every eligible member exactly once at its minimum rank, in rank order), checker negatives, and 2526 evaluations compared across Lean, independent Python and production Odin in both builds |
 
 `verify:epub-core` also drives the public cover visit on real archives with stored

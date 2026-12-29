@@ -43,12 +43,8 @@ acceptance manifest.
 
 ## Proof audit in a consumer checkout
 
-`raven lean prove` and `raven lean olean` locate `lean-odin/audit_axioms.py`
-relative to the working directory, which only the Raven checkout has. This
-checkout compiles `EpubPolicy.lean` with `lean -DwarningAsError=true`, then runs
-the pinned `vendor/raven/lean-odin/audit_axioms.py` (`axioms`, then `defs` on
-the compiled module) from the checkout root, so the audit's scratch directory
-stays under `.raven`. The "axiom audit ok" and "definition audit ok" markers are
-still required. This replaced the failing `raven lean` call in
-`tests/epub/check_policy.py`; it has not been re-run by the implementer and is
-pending the verifier.
+The gate compiles `EpubPolicy.lean` with `lean -DwarningAsError=true` and runs
+`raven lean audit-file` in `axioms` and `defs` modes on that source. Raven
+embeds the audit program and compiles the audited module in scratch under
+`.raven`. The gate requires both audit markers and checks the assumptions of
+each named theorem.

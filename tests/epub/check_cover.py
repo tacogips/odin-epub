@@ -1,6 +1,6 @@
 """Check the cover visit model, replay it through production decisions and mutate guards.
 
-The Quint model in cover.qnt is checked, its directed runs and 100 random runs for
+Veil checks the invariant in cover.qnt. The directed runs and 100 random runs for
 each of seeds 12345 and 67890 are written as ITF, and every state is replayed by
 the importing runner in tests/epub/cover through the policy package. The runner
 compares each observable at init and after every step. A pristine pass is
@@ -119,6 +119,9 @@ def check_model(work):
     work.mkdir()
     baseline = Path(MODEL).read_bytes()
     done = run(work, "check", [".raven/raven", "quint", "check", MODEL])
+    done.check_returncode()
+    done = run(work, "veil", [".raven/raven", "quint", "verify", MODEL, "--invariant", "safe"])
+    print(done.stdout, end="", flush=True)
     done.check_returncode()
     args = [MODEL, "--backend", "rust"]
     done = run(work, "directed", ["quint", "test", *args, "--seed=12345", "--out-itf", work / "{test}.itf.json"])

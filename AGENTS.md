@@ -44,22 +44,26 @@ and configuration need ordinary tests only.
 
 ## Temporary files
 
-Run this sequence before changing HOME or writing output:
+Run `mise run build:raven` from the checkout root to bootstrap the pinned
+CLI. The task uses a temporary compiler output, checks Raven placement, and
+installs the CLI under the prepared `.raven`. Before changing HOME or writing
+verification output, check the placement with the native CLI:
 
 ```sh
-expected=$(python -IB vendor/raven/cli/build_paths.py --project . --print-path) || exit $?
+expected=$(.raven/raven builds path) || exit $?
 if [ -L "$expected" ]; then echo "Invalid configured Raven destination" >&2; exit 1; fi
 if [ -e .raven ] || [ -L .raven ]; then
-  active=$(python -IB vendor/raven/cli/build_paths.py --project . --print-home) || exit $?
+  active=$(.raven/raven home) || exit $?
   if [ ! -L .raven ] || [ ! -d .raven ] || [ "$active" != "$expected" ]; then
     echo "Invalid Raven placement" >&2; exit 1
   fi
 fi
-python -IB vendor/raven/cli/build_paths.py --project . || exit $?
-output=$(python -IB vendor/raven/cli/build_paths.py --project . --print-home) || exit $?
+.raven/raven builds prepare || exit $?
+output=$(.raven/raven home) || exit $?
 if [ -L "$expected" ] || [ ! -L .raven ] || [ ! -d .raven ] || [ "$output" != "$expected" ]; then
   echo "Invalid Raven placement" >&2; exit 1
 fi
+test "$(.raven/raven builds path)" = "$expected" || exit 1
 root=$(python3 -B scripts/odin_paths.py) || exit $?
 ```
 

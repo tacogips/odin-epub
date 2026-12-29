@@ -12,6 +12,7 @@ sys.path.append(str(Path(__file__).resolve().parents[2] / "scripts"))
 import check_modes
 
 ROOT = Path(__file__).resolve().parents[2]
+RAVEN = ROOT / ".raven/raven"
 SRC = Path("tests/epub/proofs")
 PROOF = SRC / "EpubPolicy.lean"
 THEOREMS = """charge_spec charge_success represented product_spec ledger_bound clipped issuance
@@ -92,7 +93,7 @@ def pinned_tool(name):
 
 def check(evidence):
     evidence = evidence.resolve(strict=True)
-    home = Path(subprocess.check_output([str(ROOT / ".raven/raven"), "home"], cwd=ROOT, text=True).strip()).resolve()
+    home = Path(subprocess.check_output([RAVEN, "home"], cwd=ROOT, text=True).strip()).resolve()
     if not any(evidence.is_relative_to(base) for base in ((ROOT / ".raven").resolve(), home)) or not evidence.is_dir():
         raise ValueError("use a directory under the checkout's Raven home")
     work = Path(tempfile.mkdtemp(dir=evidence, prefix="policy."))
@@ -115,16 +116,15 @@ def check(evidence):
     with (evidence / "lean.log").open("x") as log:
         if re.findall(r"^theorem (\w+)", PROOF.read_text(), re.M) != THEOREMS:
             raise ValueError("proof inventory changed")
-        # `raven lean` looks for lean-odin/ in the working directory, which a consumer
-        # checkout does not have, so run the same two steps against the pinned submodule.
-        audit_tool = "vendor/raven/lean-odin/audit_axioms.py"
+        # Use the same pinned Lean for compilation and Raven's embedded audits.
+        audit_cmd = (RAVEN, "lean", "audit-file")
         env["RAVEN_TOOL_LEAN"] = lean
         root = str(ROOT / SRC)
         invoke(log, lean, "-DwarningAsError=true", f"--root={root}", PROOF)
-        if "axiom audit ok" not in invoke(log, sys.executable, "-B", audit_tool, "axioms", PROOF):
+        if "axiom audit ok" not in invoke(log, *audit_cmd, "axioms", PROOF):
             raise ValueError("missing Raven axiom audit")
         invoke(log, lean, "-DwarningAsError=true", f"--root={root}", "-o", work / "EpubPolicy.olean", PROOF)
-        if "definition audit ok" not in invoke(log, sys.executable, "-B", audit_tool, "defs", PROOF):
+        if "definition audit ok" not in invoke(log, *audit_cmd, "defs", PROOF):
             raise ValueError("missing Raven definition audit")
         report = work / "Report.lean"
         report.write_text("import EpubPolicy\n" + "".join(f"#print axioms EpubPolicy.{name}\n" for name in THEOREMS))

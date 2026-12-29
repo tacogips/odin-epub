@@ -1,7 +1,6 @@
 [tools]
 python = "3.13.18"
 odin = "dev-2026-12"
-java = "temurin-21.0.13.1+2.0.LTS"
 
 [tools."github:quint-co/quint"]
 version = "0.35.0"
@@ -30,23 +29,26 @@ windows-x64 = { asset_pattern = "lean-*-windows.tar.zst" }
 [tasks."build:raven"]
 run = """
 set -eu
-expected=$(python -IB vendor/raven/cli/build_paths.py --project . --print-path)
-test ! -L "$expected"
+# A clean checkout needs a native resolver before .raven can be prepared.
+bootstrap=$(mktemp -d .raven-bootstrap.XXXXXXXX)
+trap 'rm -rf "$bootstrap"' EXIT
+odin build vendor/raven/cli "-out:$bootstrap/raven"
+cli="$bootstrap/raven"
+placement_error() {
+  echo "Invalid Raven placement" >&2
+  exit 1
+}
+expected=$("$cli" builds path)
+test -n "$expected" && test ! -L "$expected" || placement_error
 if [ -e .raven ] || [ -L .raven ]; then
-  active=$(python -IB vendor/raven/cli/build_paths.py --project . --print-home)
-  test -L .raven && test -d .raven && test "$active" = "$expected" || exit 1
+  active=$("$cli" home)
+  test -L .raven && test -d .raven && test "$active" = "$expected" || placement_error
 fi
-python -IB vendor/raven/cli/build_paths.py --project .
-output=$(python -IB vendor/raven/cli/build_paths.py --project . --print-home)
-test ! -L "$expected" && test -L .raven && test -d .raven && test "$output" = "$expected" || exit 1
-odin build vendor/raven/cli -out:.raven/raven
-.raven/raven self-link .raven
-test "$(.raven/raven builds path)" = "$expected"
-test "$(.raven/raven home)" = "$expected"
-.raven/raven builds prepare
-test ! -L "$expected" && test -L .raven && test -d .raven || exit 1
-test "$(.raven/raven builds path)" = "$expected"
-test "$(.raven/raven home)" = "$expected"
+"$cli" builds prepare
+output=$("$cli" home)
+test ! -L "$expected" && test -L .raven && test -d .raven &&
+  test "$output" = "$expected" && test "$("$cli" builds path)" = "$expected" || placement_error
+"$cli" install .raven
 """
 
 # Every gate runs in a private, foreground `raven builds run` directory under the

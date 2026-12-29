@@ -58,6 +58,7 @@ hidden directories. Use the compiler closure check below for indirect imports.
    directories for optional required or forbidden subtrees.
 
    ```sh
+   mise run build:raven
    mise exec -- python .agents/skills/odin-package-design/scripts/deps.py counter
    ```
 
