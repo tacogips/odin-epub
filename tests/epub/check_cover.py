@@ -1,17 +1,16 @@
 """Check the cover visit model, replay it through production decisions and mutate guards.
 
-The Quint model in cover.qnt is checked, its directed runs and 100 random runs for
-each of seeds 12345 and 67890 are written as ITF, and every state is replayed by
+The directed runs of cover.qnt and 100 random runs for each of seeds
+12345 and 67890 are written as ITF. Every state is replayed by
 the importing runner in tests/epub/cover through the policy package. The runner
 compares each observable at init and after every step. A pristine pass is
 required in debug builds and, in the release check, speed builds. Then four disposable copies of the policy
 source each get one reversed or removed guard, must fail with the intended
 assertion, and the restored copy must replay cleanly again.
 
-Usage: check_cover.py [WORK_DIR]  (default: RAVEN_RUN_DIR from `raven builds run`)
+Usage: check_cover.py [WORK_DIR]  (default: `bin/raven builds run` supplies the directory)
 """
 import json
-import os
 from pathlib import Path
 import re
 import shutil
@@ -20,6 +19,7 @@ import sys
 
 sys.path.append(str(Path(__file__).resolve().parents[2] / "scripts"))
 import check_modes
+import raven_output
 
 MODEL = "cover.qnt"
 RUNNER = "tests/epub/cover"
@@ -118,8 +118,6 @@ def line(name, n, step):
 def check_model(work):
     work.mkdir()
     baseline = Path(MODEL).read_bytes()
-    done = run(work, "check", [".raven/raven", "quint", "check", MODEL])
-    done.check_returncode()
     args = [MODEL, "--backend", "rust"]
     done = run(work, "directed", ["quint", "test", *args, "--seed=12345", "--out-itf", work / "{test}.itf.json"])
     done.check_returncode()
@@ -221,7 +219,4 @@ def main(work):
 
 
 if __name__ == "__main__":
-    given = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("RAVEN_RUN_DIR")
-    if not given:
-        raise SystemExit("run through `.raven/raven builds run --` or pass a directory")
-    main(Path(given))
+    main(raven_output.run_dir(sys.argv))

@@ -13,7 +13,7 @@ separate minimal Noko-style caller converts each book to ordered text in memory.
 The import and closure audits with their seeded negative control live here as
 helpers and run from check_packages.py (`mise run verify:packages`).
 
-Usage: check_core.py [WORK_DIR]  (default: RAVEN_RUN_DIR from `raven builds run`)
+Usage: check_core.py [WORK_DIR]  (default: `bin/raven builds run` supplies the directory)
 """
 from pathlib import Path
 import os
@@ -26,6 +26,7 @@ import zipfile
 
 sys.path.append(str(Path(__file__).resolve().parents[2] / "scripts"))
 import check_modes
+import raven_output
 
 ROOT = Path(__file__).resolve().parents[2]
 DEPS = ROOT / ".agents/skills/odin-package-design/scripts/deps.py"
@@ -43,16 +44,6 @@ def production():
         for path in sorted(folder.glob("*.odin")):
             if not path.name.endswith("_test.odin"):
                 yield path
-
-
-def run_dir(argv):
-    """An explicit fresh directory, or the private directory Raven supplies."""
-    if len(argv) > 1:
-        return Path(argv[1])
-    given = os.environ.get("RAVEN_RUN_DIR")
-    if not given:
-        raise SystemExit("run through `.raven/raven builds run --` or pass a directory")
-    return Path(given)
 
 
 # ---- producer -----------------------------------------------------------
@@ -217,12 +208,12 @@ def run(cmd, cwd=ROOT, **kw):
                           text=True, timeout=900, **kw)
 
 
-def deps(entry, *rules, cwd=None):
+def deps(entry, *rules, **kwargs):
     cmd = [sys.executable, "-B", DEPS, entry]
     for flag, dirs in rules:
         for d in dirs:
             cmd += [flag, d]
-    return run(cmd, cwd=cwd) if cwd else run(cmd)
+    return run(cmd, **kwargs)
 
 
 def exact_dirs(label, done, expected):
@@ -280,11 +271,14 @@ def rel(path):
 
 
 def isolated_audit(base):
-    # deps.py insists on real paths under its working directory, and .raven is a
-    # symlink to external scratch, so audit from inside the staged tree itself.
+    # Keep the staged tree's compiler scratch inside the enclosing run.
+    base = (ROOT / base).resolve()
+    env = dict(os.environ, PATH=os.pathsep.join((str(raven_output.RAVEN.parent), os.environ.get("PATH", ""))),
+               RAVEN_BUILD_ROOT=str(base / "raven-home"))
+    env.pop("RAVEN_OUTPUT_DIR", None)
     src, entry = Path("src"), Path("consumer")
     return deps(entry, ("--require", (src / "epub", src / "epub/policy")), ("--forbid", (src / "banned/forbidden",)),
-                ("--forbid-tests-under", (src,)), cwd=(ROOT / base).resolve())
+                ("--forbid-tests-under", (src,)), cwd=base, env=env)
 
 
 def seeded_controls(work):
@@ -496,4 +490,4 @@ def main(work):
 
 
 if __name__ == "__main__":
-    main(run_dir(sys.argv) / "core")
+    main(raven_output.run_dir(sys.argv) / "core")

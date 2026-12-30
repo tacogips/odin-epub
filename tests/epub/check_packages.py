@@ -6,7 +6,7 @@ policy and declares no foreign code, the exact local compiler directories of
 each entry, a compiling staged transitive forbidden import rejected by name
 between two clean passes, and the native libraries a headless consumer links.
 
-Usage: check_packages.py [WORK_DIR]  (default: RAVEN_RUN_DIR from `raven builds run`)
+Usage: check_packages.py [WORK_DIR]  (default: `bin/raven builds run` supplies the directory)
 """
 from pathlib import Path
 import platform
@@ -17,6 +17,7 @@ import check_core as core
 
 sys.path.append(str(Path(__file__).resolve().parents[2] / "scripts"))
 import check_modes
+import raven_output
 
 DARWIN = core.ROOT / ".agents/skills/odin-package-design/scripts/darwin_imports.py"
 SYSTEM = ("/usr/lib/", "/System/Library/Frameworks/Foundation.framework/")
@@ -53,4 +54,4 @@ def main(work):
 
 
 if __name__ == "__main__":
-    main(core.run_dir(sys.argv) / "packages")
+    main(raven_output.run_dir(sys.argv) / "packages")

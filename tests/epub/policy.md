@@ -41,14 +41,8 @@ Archive, rich-content and demand-controller acceptance require their own
 fixtures, models, replay and review. This check does not publish a reader
 acceptance manifest.
 
-## Proof audit in a consumer checkout
+## Proof audit
 
-`raven lean prove` and `raven lean olean` locate `lean-odin/audit_axioms.py`
-relative to the working directory, which only the Raven checkout has. This
-checkout compiles `EpubPolicy.lean` with `lean -DwarningAsError=true`, then runs
-the pinned `vendor/raven/lean-odin/audit_axioms.py` (`axioms`, then `defs` on
-the compiled module) from the checkout root, so the audit's scratch directory
-stays under `.raven`. The "axiom audit ok" and "definition audit ok" markers are
-still required. This replaced the failing `raven lean` call in
-`tests/epub/check_policy.py`; it has not been re-run by the implementer and is
-pending the verifier.
+`mise run verify:formal` uses `raven verify` to compile the Lean proofs and audit their axioms.
+`mise run verify:epub-policy` uses `bin/raven lean olean` for the definition audit and the compiled module used by the vectors.
+The policy gate also checks the inventory and individual axiom reports for all 36 theorems and compares the Lean and Odin outputs with the independent Python oracle.

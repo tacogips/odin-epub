@@ -213,26 +213,38 @@ are refused. A damaged unused chapter still indexes and fails only when read.
 
 ## Verification
 
-Gates run with the pinned toolchain from `mise.toml` and the single pinned
-verification submodule `vendor/raven` (c696bee). Initialize it once with
-`git submodule update --init vendor/raven`; `build:raven` checks the configured
-Raven placement before it builds `.raven/raven`. Every gate uses
-`.raven/raven builds run`, so scratch lives in a private directory under the
-checkout's Raven home: removed on success, kept and reported on failure.
+A fresh checkout uses the pinned toolchain in `mise.toml` and the pinned
+`vendor/raven` submodule.
 
 ```sh
-mise run --jobs 1 test          # all seven gates, in order
-mise run verify:packages        # one gate at a time
+git clone https://github.com/tacogips/odin-epub.git
+cd odin-epub
+git submodule update --init vendor/raven
+mise trust
+mise install
+mise run build:raven
+mise exec -- bin/raven veil install --check
+mise run verify:formal
+mise run --jobs 1 test          # all eight gates
 ```
+
+The Veil check must report `ready` before verification. If setup is needed,
+the operator runs `mise exec -- bin/raven veil install` once on the machine.
+
+`bin/raven home` prints the checkout's output directory. The native gates
+use private `bin/raven builds run` directories, which Raven removes on success
+and retains on failure. For older checkouts, run `bin/raven builds unlink`
+once to remove the `.raven` link and keep its output.
 
 | Task | What it proves |
 | --- | --- |
 | `verify:packages` | `deps.py` on root, `policy` and two consumers lists exactly the expected local directories; production files import only Odin packages and `policy`, declare no `foreign` code and keep Apple imports in `file_darwin.odin`; a compiling staged transitive forbidden import is rejected by name between clean passes; native links are system libraries only |
 | `verify:epub-core` | the public caller builds against this checkout and a vendor-free copy of the production sources (debug; the release check adds `-o:speed`); stored/deflated NAV/NCX books give exact T1,T2,T1 Japanese pages, ranges, blocks, image fallback, link targets and TOC lines; lazy, full import and indexed output agree; six malformed inputs, allocation sweep, handle refusals, oversize ID and deep nesting; the Noko caller above |
 | `verify:epub-zip` | seekable, signed and unsigned descriptor archives, hostile headers, CRC, deflate and trailing data, OPF allocation failure, navigation fallback, in unoptimized builds, plus speed builds in the release check, with memory tracking |
-| `verify:epub-demand` | Quint safety and eight directed scenarios plus 100 traces of 40 steps for seeds 12345 and 67890, all 208 replayed through the public Odin API; image, link, HTML recovery, rollback and codec checks; three stale-publication mutants must each fail with one specific assertion after a pristine pass |
-| `verify:epub-cover` | Quint cover model with ten directed runs and 100 traces of 30 steps for seeds 12345 and 67890, replayed state by state through the production policy decisions in debug builds, plus speed builds in the release check, then four disposable policy copies that each reverse priority, bypass deduplication, admit an overrun or ignore cancellation must fail with the intended mismatch before a clean restored replay |
-| `verify:epub-policy` | 36 Lean theorems with allowed axioms only, including cover selection (every eligible member exactly once at its minimum rank, in rank order), checker negatives, and 2526 evaluations compared across Lean, independent Python and production Odin in both builds |
+| `verify:epub-demand` | Eight directed scenarios plus 100 traces of 40 steps for seeds 12345 and 67890, all 208 replayed through the public Odin API; image, link, HTML recovery, rollback and codec checks; three stale-publication mutants must each fail with one specific assertion after a pristine pass |
+| `verify:epub-cover` | Ten directed runs and 100 traces of 30 steps for seeds 12345 and 67890, replayed state by state through the production policy decisions in debug builds, plus speed builds in the release check, then four disposable policy copies that each reverse priority, bypass deduplication, admit an overrun or ignore cancellation must fail with the intended mismatch before a clean restored replay |
+| `verify:epub-policy` | Definition audit and assumption reports for 36 Lean theorems, including cover selection (every eligible member exactly once at its minimum rank, in rank order), checker negatives, and 2526 evaluations compared across Lean, independent Python and production Odin in both builds |
+| `verify:formal` | Lean proofs with their axiom audit, 18 directed Quint runs, 1000 simulated histories per model and every reachable state of `cover.qnt`. Safety for `demand.qnt` is checked by simulation |
 | `verify:epub-lenient` | Python UTF-8 replacement vectors, real EPUB fixtures in both decode modes, allocation failure cleanup, full import and indexed reopening, and four mutations checked against their intended failures |
 
 `verify:epub-core` also drives the public cover visit on real archives with stored

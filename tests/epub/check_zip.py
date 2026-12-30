@@ -1,6 +1,8 @@
-"""Independent ZIP input generated in memory. Never read a user's books."""
+"""Check ZIP and package indexing against Python-generated archives.
+
+Usage: check_zip.py [WORK_DIR]  (default: bin/raven builds run supplies the directory)
+"""
 import io
-import os
 from pathlib import Path
 import stat
 import struct
@@ -10,6 +12,7 @@ import zipfile
 
 sys.path.append(str(Path(__file__).resolve().parents[2] / "scripts"))
 import check_modes
+import raven_output
 
 
 class Streaming(io.BytesIO):
@@ -70,12 +73,7 @@ def book(out):
 
 
 def main():
-    given = os.environ.get("RAVEN_RUN_DIR")
-    if len(sys.argv) > 1:
-        given = sys.argv[1]
-    if not given:
-        raise SystemExit("run through `.raven/raven builds run --` or pass a directory")
-    work = Path(given).resolve(strict=True) / "zip"
+    work = raven_output.run_dir(sys.argv).resolve(strict=True) / "zip"
     work.mkdir()
     print("ZIP checks", work.name, flush=True)
     for name, stream in (("classic", io.BytesIO()), ("descriptors", Streaming()),

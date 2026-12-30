@@ -1,8 +1,10 @@
-"""Generate independent chapter and UTF-8 fixtures, then check the decoder."""
+"""Generate independent chapter and UTF-8 fixtures, then check the decoder.
+
+Usage: check_lenient.py [WORK_DIR]  (default: bin/raven builds run supplies the directory)
+"""
 
 from concurrent.futures import ThreadPoolExecutor
 from itertools import chain, product
-import os
 from pathlib import Path
 import re
 import shlex
@@ -14,6 +16,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import check_modes
+import raven_output
 
 
 TIMEOUT = 1800
@@ -157,12 +160,9 @@ def mutate(mutation, work, evidence, inputs, odin, fixtures, mode):
 
 
 def main():
-    given = os.environ.get("RAVEN_RUN_DIR")
-    if not given:
-        raise SystemExit("run through `.raven/raven builds run --`")
-    work = Path(given).resolve(strict=True) / "epub-lenient"
+    work = raven_output.run_dir(sys.argv).resolve(strict=True) / "epub-lenient"
     work.mkdir()
-    evidence = Path(tempfile.mkdtemp(prefix="epub-lenient-", dir=ROOT / ".raven")).resolve()
+    evidence = Path(tempfile.mkdtemp(prefix="epub-lenient-", dir=raven_output.output_dir())).resolve()
     print(f"Lenient EPUB logs: {evidence}", flush=True)
     fixtures = work / "fixtures"
     fixtures.mkdir()

@@ -25,7 +25,7 @@ before using them. Keep the source repository and tap checkout distinct.
    identities, staged content, messages, raw commit/tag metadata and outgoing
    history. Stop on private addresses or incomplete privacy checks.
 3. Run `mise run test` from the release checkout. Prefer existing project release
-   automation. For a standalone package use `mise run odin build <package> -o:speed`
+   automation. For a standalone package use `mise exec -- odin build <package> -o:speed`
    with a fresh `ODIN_BUILD_ROOT` for each target. Take the executable from the
    printed package directory. Use a native runner or a verified cross toolchain
    for each target and check architecture with `file`.
@@ -37,9 +37,9 @@ The tap suffixes for macOS are `darwin-arm64` and `darwin-x64`. Include
 `linux-arm64` or `linux-x64` when supported and tested. Odin calls x64 `amd64`.
 Only advertise platforms backed by verified artifacts.
 
-For the starter's Lean-linked `src`, use `mise run build`. The resulting
-`.raven/app` links to `.raven/libraven.dylib` (Linux `.so`) and the pinned Lean
-runtime. Inspect transitive dependencies and runtime search paths with
+For a Lean-linked executable, use the package's release task. Locate its Raven
+outputs with `bin/raven home` and inspect dependencies on `libraven.dylib`
+(Linux `.so`) and the pinned Lean runtime. Inspect transitive dependencies and runtime search paths with
 `otool -L` and `otool -l` on macOS or `readelf -d` on Linux. Supply required
 libraries via declared formula dependencies or redistributable bundled libraries
 in `lib/`. Resolve bundled libraries relative to the installed executable and

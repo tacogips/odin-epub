@@ -1,12 +1,15 @@
 # Chapter demand model
 
-Run `mise run verify:epub-demand` from the checkout root. The model is
-`demand.qnt`. The runner checks the model with
-Raven, runs eight directed scenarios and generates 100 traces of 40 steps
-for each of seeds 12345 and 67890 with Quint. The task runs inside a private
-`raven builds run` directory that Raven removes when the gate succeeds. When
-a check fails, Raven keeps that directory and prints its path on stderr for
-inspection.
+`mise run verify:formal` simulates safety in `demand.qnt` with 1000
+histories of 60 steps and executes its eight directed scenarios. The exhaustive
+Veil attempt reached the three-minute limit without a verdict. The reader
+state count alone exceeds 858,000 at depth 12, before accounting for the
+previous state and action inputs.
+
+`mise run verify:epub-demand` generates all eight directed traces and 100
+simulated traces of 40 steps for each of seeds 12345 and 67890 for native
+replay. Raven removes the private run directory on success and reports its
+path on failure.
 
 The model uses a single book with five occurrences and a serial ceiling
 of five. A page has one unit of distinct asset cost. Slots record zero for
