@@ -41,10 +41,8 @@ Archive, rich-content and demand-controller acceptance require their own
 fixtures, models, replay and review. This check does not publish a reader
 acceptance manifest.
 
-## Proof audit in a consumer checkout
+## Proof audit
 
-The gate compiles `EpubPolicy.lean` with `lean -DwarningAsError=true` and runs
-`raven lean audit-file` in `axioms` and `defs` modes on that source. Raven
-embeds the audit program and compiles the audited module in scratch under
-`.raven`. The gate requires both audit markers and checks the assumptions of
-each named theorem.
+`mise run verify:formal` uses `raven verify` to compile the Lean proofs and audit their axioms.
+`mise run verify:epub-policy` uses `bin/raven lean olean` for the definition audit and the compiled module used by the vectors.
+The policy gate also checks the inventory and individual axiom reports for all 36 theorems and compares the Lean and Odin outputs with the independent Python oracle.

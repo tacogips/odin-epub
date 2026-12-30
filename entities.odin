@@ -33,19 +33,26 @@ entity_value :: proc(name: string) -> rune {
 // Input is validated, private scratch. Decoding never expands a reference,
 // and bytes emitted by an entity are never rescanned.
 @(private)
-xml_decode :: proc(data: []byte) -> string {
+xml_decode :: proc(data: []byte, lenient := false) -> string {
 	dst := 0
 	for i := 0; i < len(data); {
 		if data[i] == '&' {
-			end := strings.index_byte(string(data[i+1:min(len(data),i+34)]), ';')
-			if end >= 0 {
-				c := entity_value(string(data[i+1:i+1+end]))
-				if c != 0 {
-					buf, n := utf8.encode_rune(c)
-					dst += copy(data[dst:], buf[:n])
-					i += end+2
-					continue
+			c: rune
+			width: int
+			if lenient && i+1 < len(data) && data[i+1] == '#' {
+				c, width = numeric_reference(data[i:])
+			} else {
+				end := strings.index_byte(string(data[i+1:min(len(data),i+34)]), ';')
+				if end >= 0 {
+					c = entity_value(string(data[i+1:i+1+end]))
+					width = end+2
 				}
+			}
+			if c != 0 {
+				buf, n := utf8.encode_rune(c)
+				dst += copy(data[dst:], buf[:n])
+				i += width
+				continue
 			}
 		}
 		data[dst] = data[i]

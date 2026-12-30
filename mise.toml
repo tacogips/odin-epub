@@ -27,29 +27,24 @@ linux-arm64 = { asset_pattern = "lean-*-linux_aarch64.tar.zst" }
 windows-x64 = { asset_pattern = "lean-*-windows.tar.zst" }
 
 [tasks."build:raven"]
-run = """
+description = "Build bin/raven from the pinned submodule"
+run = '''
 set -eu
-# A clean checkout needs a native resolver before .raven can be prepared.
-bootstrap=$(mktemp -d .raven-bootstrap.XXXXXXXX)
-trap 'rm -rf "$bootstrap"' EXIT
-odin build vendor/raven/cli "-out:$bootstrap/raven"
-cli="$bootstrap/raven"
-placement_error() {
-  echo "Invalid Raven placement" >&2
+if [ ! -f vendor/raven/cli/main.odin ]; then
+  echo "vendor/raven is empty; run: git submodule update --init vendor/raven" >&2
   exit 1
-}
-expected=$("$cli" builds path)
-test -n "$expected" && test ! -L "$expected" || placement_error
-if [ -e .raven ] || [ -L .raven ]; then
-  active=$("$cli" home)
-  test -L .raven && test -d .raven && test "$active" = "$expected" || placement_error
 fi
-"$cli" builds prepare
-output=$("$cli" home)
-test ! -L "$expected" && test -L .raven && test -d .raven &&
-  test "$output" = "$expected" && test "$("$cli" builds path)" = "$expected" || placement_error
-"$cli" install .raven
-"""
+mkdir -p bin
+stage=$(mktemp -d bin/build.XXXXXX)
+trap 'rm -rf "$stage"' EXIT
+odin build vendor/raven/cli -o:none -out:"$stage/raven"
+mv -f "$stage/raven" bin/raven
+'''
+
+[tasks."verify:formal"]
+description = "Check the Lean proofs and Quint models that raven verify finds"
+depends = ["build:raven"]
+run = "bin/raven verify --jobs 2"
 
 # Every gate runs in a private, foreground `raven builds run` directory under the
 # checkout's Raven home. Raven removes it on success and keeps it on failure.
@@ -58,37 +53,42 @@ description = "Check package boundaries, exact compiler closure and native links
 depends = ["build:raven"]
 run = [
   "python -B tests/epub/test_mise_tasks.py",
-  ".raven/raven builds run -- python -B tests/epub/check_packages.py",
+  "bin/raven builds run -- python -B tests/epub/check_packages.py",
 ]
 
 [tasks."verify:epub-core"]
 description = "Run the public caller against this checkout and a vendor-free copy"
 depends = ["build:raven"]
-run = ".raven/raven builds run -- python -B tests/epub/check_core.py"
+run = "bin/raven builds run -- python -B tests/epub/check_core.py"
 
 [tasks."verify:epub-zip"]
 description = "Verify bounded ZIP and package indexing against Python-generated archives"
 depends = ["build:raven"]
-run = ".raven/raven builds run -- python -B tests/epub/check_zip.py"
+run = "bin/raven builds run -- python -B tests/epub/check_zip.py"
 
 [tasks."verify:epub-demand"]
 description = "Check the demand model, replay it through the public API and mutate stale publication"
 depends = ["build:raven"]
-run = ".raven/raven builds run -- python -B tests/epub/check_demand.py"
+run = "bin/raven builds run -- python -B tests/epub/check_demand.py"
 
 [tasks."verify:epub-cover"]
 description = "Check the cover model, replay it through production decisions and mutate guards"
 depends = ["build:raven"]
-run = ".raven/raven builds run -- python -B tests/epub/check_cover.py"
+run = "bin/raven builds run -- python -B tests/epub/check_cover.py"
 
 [tasks."verify:epub-policy"]
 description = "Audit Lean proofs and compare policy vectors across Lean, Python and Odin"
 depends = ["build:raven"]
 run = [
   "python -B tests/epub/test_policy_checker.py",
-  ".raven/raven builds run -- python -B tests/epub/check_policy.py",
+  "bin/raven builds run -- python -B tests/epub/check_policy.py",
 ]
+
+[tasks."verify:epub-lenient"]
+description = "Compare lenient chapter reading with Python and hand-written expectations and mutate its guards"
+depends = ["build:raven"]
+run = "bin/raven builds run -- python -B tests/epub/check_lenient.py"
 
 [tasks.test]
 description = "Run every verification gate"
-depends = ["verify:packages", "verify:epub-core", "verify:epub-zip", "verify:epub-demand", "verify:epub-cover", "verify:epub-policy"]
+depends = ["verify:packages", "verify:epub-core", "verify:epub-zip", "verify:epub-demand", "verify:epub-cover", "verify:epub-policy", "verify:epub-lenient", "verify:formal"]

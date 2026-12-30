@@ -1,4 +1,7 @@
-"""Verify the arithmetic and authority subset of the EPUB design. No reader verdict."""
+"""Audit policy definitions and compare Lean, Python and Odin vectors.
+
+Usage: check_policy.py [WORK_DIR]  (default: bin/raven builds run supplies the directory)
+"""
 from itertools import product
 import os
 from pathlib import Path
@@ -10,9 +13,9 @@ import tempfile
 
 sys.path.append(str(Path(__file__).resolve().parents[2] / "scripts"))
 import check_modes
+import raven_output
 
 ROOT = Path(__file__).resolve().parents[2]
-RAVEN = ROOT / ".raven/raven"
 SRC = Path("tests/epub/proofs")
 PROOF = SRC / "EpubPolicy.lean"
 THEOREMS = """charge_spec charge_success represented product_spec ledger_bound clipped issuance
@@ -93,8 +96,8 @@ def pinned_tool(name):
 
 def check(evidence):
     evidence = evidence.resolve(strict=True)
-    home = Path(subprocess.check_output([RAVEN, "home"], cwd=ROOT, text=True).strip()).resolve()
-    if not any(evidence.is_relative_to(base) for base in ((ROOT / ".raven").resolve(), home)) or not evidence.is_dir():
+    home = raven_output.output_dir()
+    if evidence == home or not evidence.is_relative_to(home) or not evidence.is_dir():
         raise ValueError("use a directory under the checkout's Raven home")
     work = Path(tempfile.mkdtemp(dir=evidence, prefix="policy."))
     env = dict(os.environ, LEAN_PATH=str(work), RAVEN_LEAN_SRC=str(SRC), RAVEN_LEAN_OLEAN=str(work))
@@ -116,15 +119,8 @@ def check(evidence):
     with (evidence / "lean.log").open("x") as log:
         if re.findall(r"^theorem (\w+)", PROOF.read_text(), re.M) != THEOREMS:
             raise ValueError("proof inventory changed")
-        # Use the same pinned Lean for compilation and Raven's embedded audits.
-        audit_cmd = (RAVEN, "lean", "audit-file")
         env["RAVEN_TOOL_LEAN"] = lean
-        root = str(ROOT / SRC)
-        invoke(log, lean, "-DwarningAsError=true", f"--root={root}", PROOF)
-        if "axiom audit ok" not in invoke(log, *audit_cmd, "axioms", PROOF):
-            raise ValueError("missing Raven axiom audit")
-        invoke(log, lean, "-DwarningAsError=true", f"--root={root}", "-o", work / "EpubPolicy.olean", PROOF)
-        if "definition audit ok" not in invoke(log, *audit_cmd, "defs", PROOF):
+        if "definition audit ok" not in invoke(log, raven_output.RAVEN, "lean", "olean", PROOF, both=True):
             raise ValueError("missing Raven definition audit")
         report = work / "Report.lean"
         report.write_text("import EpubPolicy\n" + "".join(f"#print axioms EpubPolicy.{name}\n" for name in THEOREMS))
@@ -153,7 +149,4 @@ def check(evidence):
 
 if __name__ == "__main__":
     os.chdir(ROOT)
-    given = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("RAVEN_RUN_DIR")
-    if not given:
-        raise SystemExit("run through `.raven/raven builds run --` or pass a directory")
-    check(Path(given))
+    check(raven_output.run_dir(sys.argv))

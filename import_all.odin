@@ -92,7 +92,8 @@ import_one :: proc(o: ^Owner, d: ^Summary_Data, i: u32, visit: Visitor, user: ra
 	defer free_section(payload)
 	member := o.index.rows[i].member
 	stop: u32
-	j := Job{phase=.Issued,member=member,result=payload,positions=&o.positions,mapping=&o.mapping,stop=&stop}
+	// lifetime: this call owns payload and stop, and the book owns positions and mapping.
+	j := Job{phase=.Issued,member=member,result=payload,positions=&o.positions,mapping=&o.mapping,stop=&stop,lenient=o.lenient}
 	j.address = &j
 	j.ticket.index = i
 	st,why := run(&j)

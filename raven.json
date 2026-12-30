@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "models": {
+    "cover.qnt": {"verify": ["safe"]}
+  }
+}

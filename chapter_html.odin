@@ -67,7 +67,7 @@ chapter_start :: proc(x: ^Control_XML) -> Control_Error {
 			// Decode attributes only after the tag closes. Otherwise a malformed
 			// tail must still be available as literal UTF-8 text.
 			for &a in x.attrs[:x.nattrs] {
-				a.value = xml_decode(transmute([]byte)a.value)
+				a.value = xml_decode(transmute([]byte)a.value,x.lenient)
 			}
 			return .None
 		}
@@ -134,7 +134,7 @@ chapter_next :: proc(x: ^Control_XML, c: ^Chapter_Cursor) -> (Chapter_Event, Con
 		if x.data[start] != '<' {
 			for x.pos < len(x.data) && x.data[x.pos] != '<' {x.pos += 1}
 			if c.hidden_at != 0 {continue}
-			x.text = xml_decode(x.data[start:x.pos])
+			x.text = xml_decode(x.data[start:x.pos],x.lenient)
 			return .Text,.None
 		}
 		tail := string(x.data[x.pos:])
@@ -152,6 +152,14 @@ chapter_next :: proc(x: ^Control_XML, c: ^Chapter_Cursor) -> (Chapter_Event, Con
 			return .Text,.None
 		}
 		if len(tail) > 0 && (tail[0] == '!' || tail[0] == '?') {
+			if x.lenient && !x.doctype && x.depth == 0 && len(tail) >= 8 &&
+			   strings.equal_fold(tail[:8],"!DOCTYPE") {
+				x.doctype = true
+				if end := doctype_end(x.data,x.pos+8); end >= 0 {
+					x.pos = end
+					continue
+				}
+			}
 			end := strings.index_byte(tail,'>')
 			if end < 0 {return .Done,.Markup}
 			x.pos += end+1

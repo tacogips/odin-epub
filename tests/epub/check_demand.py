@@ -1,9 +1,14 @@
-"""Check the independent Quint model and retain Rust ITF for public API replay."""
+"""Generate directed and simulated demand traces for public API replay.
+
+Usage: check_demand.py [WORK_DIR]  (default: bin/raven builds run supplies the directory)
+"""
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
+
+sys.path.append(str(Path(__file__).resolve().parents[2] / "scripts"))
+import raven_output
 
 MODEL = "demand.qnt"
 CASES = {
@@ -86,7 +91,6 @@ def run(work, name, args):
 def check(work):
     work.mkdir()
     baseline = Path(MODEL).read_bytes()
-    run(work, "check", [".raven/raven", "quint", "check", MODEL])
     args = [MODEL, "--backend", "rust"]
     run(work, "directed", ["quint", "test", *args, "--seed=12345", "--out-itf", work / "{test}.itf.json"])
     if set(work.glob("*.itf.json")) != {work / (name + ".itf.json") for name in CASES}:
@@ -125,7 +129,4 @@ def main(work):
 
 
 if __name__ == "__main__":
-    given = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("RAVEN_RUN_DIR")
-    if not given:
-        raise SystemExit("run through `.raven/raven builds run --` or pass a directory")
-    main(Path(given))
+    main(raven_output.run_dir(sys.argv))

@@ -104,6 +104,20 @@ not a complete HTML parser. Lists use hanging indents and checked
 decimal counters. Quotes, horizontal rules and preformatted lines carry
 semantic roles and blocks.
 
+### Lenient chapters
+
+Set `Options.lenient` on `open_bytes` or `open_file` to accept zero-padded
+numeric references of any length and references with a leading plus sign.
+Invalid UTF-8 subparts become U+FFFD. Chapters that exceed 16 MiB after repair
+fail with `Limit` at `Decode`. A complete first top-level DOCTYPE is skipped.
+Custom entity references stay literal, and external entities are never loaded.
+Container, package and navigation parsing use the strict rules in either mode.
+
+Pass the same `lenient` setting to `open_indexed` that you used when creating
+the record with `import_all`. The index format carries no mode flag. Reimport
+before switching modes because titles, text offsets and line numbers can differ.
+The default is strict.
+
 ### Inline images
 
 For each visible image the converter emits an italic placeholder using alt
@@ -199,28 +213,39 @@ are refused. A damaged unused chapter still indexes and fails only when read.
 
 ## Verification
 
-Gates run with the pinned toolchain from `mise.toml` and the single pinned
-verification submodule `vendor/raven` (4f96658). Initialize it once with
-`git submodule update --init vendor/raven`; `build:raven` checks the configured
-Raven placement before it builds `.raven/raven`. Every gate uses
-`.raven/raven builds run`, so scratch lives in a private directory under the
-checkout's Raven home: removed on success, kept and reported on failure.
-The cover gate uses the shared Veil installation. Check readiness with
-`mise exec -- .raven/raven veil install --check` after building Raven.
+A fresh checkout uses the pinned toolchain in `mise.toml` and the pinned
+`vendor/raven` submodule.
 
 ```sh
-mise run --jobs 1 test          # all six gates, in order
-mise run verify:packages        # one gate at a time
+git clone https://github.com/tacogips/odin-epub.git
+cd odin-epub
+git submodule update --init vendor/raven
+mise trust
+mise install
+mise run build:raven
+mise exec -- bin/raven veil install --check
+mise run verify:formal
+mise run --jobs 1 test          # all eight gates
 ```
+
+The Veil check must report `ready` before verification. If setup is needed,
+the operator runs `mise exec -- bin/raven veil install` once on the machine.
+
+`bin/raven home` prints the checkout's output directory. The native gates
+use private `bin/raven builds run` directories, which Raven removes on success
+and retains on failure. For older checkouts, run `bin/raven builds unlink`
+once to remove the `.raven` link and keep its output.
 
 | Task | What it proves |
 | --- | --- |
 | `verify:packages` | `deps.py` on root, `policy` and two consumers lists exactly the expected local directories; production files import only Odin packages and `policy`, declare no `foreign` code and keep Apple imports in `file_darwin.odin`; a compiling staged transitive forbidden import is rejected by name between clean passes; native links are system libraries only |
 | `verify:epub-core` | the public caller builds against this checkout and a vendor-free copy of the production sources (debug; the release check adds `-o:speed`); stored/deflated NAV/NCX books give exact T1,T2,T1 Japanese pages, ranges, blocks, image fallback, link targets and TOC lines; lazy, full import and indexed output agree; six malformed inputs, allocation sweep, handle refusals, oversize ID and deep nesting; the Noko caller above |
 | `verify:epub-zip` | seekable, signed and unsigned descriptor archives, hostile headers, CRC, deflate and trailing data, OPF allocation failure, navigation fallback, in unoptimized builds, plus speed builds in the release check, with memory tracking |
-| `verify:epub-demand` | Quint safety with eight directed scenarios and 100 Rust simulator traces of 40 steps per seed (12345 and 67890), all 208 replayed through the public Odin API; image, link, HTML recovery, rollback and codec checks; three stale-publication mutants must each fail with one specific assertion after a pristine pass |
-| `verify:epub-cover` | Veil checks `safe` in every reachable cover state. Ten directed runs and 100 Rust simulator traces of 30 steps per seed (12345 and 67890) are replayed through the production policy in debug builds, plus speed builds in the release check. Four disposable policy copies that reverse priority, bypass deduplication, admit an overrun or ignore cancellation must each fail with the intended mismatch before a clean restored replay. |
-| `verify:epub-policy` | 36 Lean theorems with allowed axioms only, including cover selection (every eligible member exactly once at its minimum rank, in rank order), checker negatives, and 2526 evaluations compared across Lean, independent Python and production Odin in both builds |
+| `verify:epub-demand` | Eight directed scenarios plus 100 traces of 40 steps for seeds 12345 and 67890, all 208 replayed through the public Odin API; image, link, HTML recovery, rollback and codec checks; three stale-publication mutants must each fail with one specific assertion after a pristine pass |
+| `verify:epub-cover` | Ten directed runs and 100 traces of 30 steps for seeds 12345 and 67890, replayed state by state through the production policy decisions in debug builds, plus speed builds in the release check, then four disposable policy copies that each reverse priority, bypass deduplication, admit an overrun or ignore cancellation must fail with the intended mismatch before a clean restored replay |
+| `verify:epub-policy` | Definition audit and assumption reports for 36 Lean theorems, including cover selection (every eligible member exactly once at its minimum rank, in rank order), checker negatives, and 2526 evaluations compared across Lean, independent Python and production Odin in both builds |
+| `verify:formal` | Lean proofs with their axiom audit, 18 directed Quint runs, 1000 simulated histories per model and every reachable state of `cover.qnt`. Safety for `demand.qnt` is checked by simulation |
+| `verify:epub-lenient` | Python UTF-8 replacement vectors, real EPUB fixtures in both decode modes, allocation failure cleanup, full import and indexed reopening, and four mutations checked against their intended failures |
 
 `verify:epub-core` also drives the public cover visit on real archives with stored
 and deflated images, Unicode and escaped paths, duplicates, missing, unsafe,

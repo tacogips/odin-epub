@@ -44,14 +44,27 @@ enter_flow :: proc(parent: Flow, name: string) -> Flow {
 // UTF-8 byte ranges and display line numbers in one install operation.
 @(private)
 convert :: proc(j: ^Job, data: []byte) -> Cause {
+	// lifetime: the current Job owns this section until consumption.
 	s := j.result
 	oom := Cause{code=.Out_Of_Memory,phase=.Decode}
 	limit := Cause{code=.Limit,phase=.Decode}
 	if cancelled(j) {return {code=.Cancelled,phase=.Decode}}
-	if !allocate(&s.markup,len(data),s.a) {return oom}
+	size, valid := len(data), true
+	if j.lenient {
+		size, valid = repair_utf8(nil,data)
+		if size > MAX_ENTRY_BYTES {return limit}
+	}
+	if !allocate(&s.markup,size,s.a) {return oom}
+	raw := data
+	if !valid {
+		repair_utf8(s.markup,data)
+		// lifetime: raw borrows the Section's markup for in-place normalization.
+		raw = s.markup
+	}
 	x: Control_XML
 	cursor: Chapter_Cursor
-	if err := control_init(&x,data,s.markup); err != .None {return control_cause(err,.Decode)}
+	if err := control_init(&x,raw,s.markup); err != .None {return control_cause(err,.Decode)}
+	x.lenient = j.lenient
 	w := Body{s=s}
 	defer {
 		delete(w.spans,s.a)
